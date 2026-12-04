@@ -8,13 +8,6 @@ using UnityEditor;
 
 public class RoofSolarPowerVisualizer : MonoBehaviour
 {
-    public enum RoofMergeMode
-    {
-        AutoRidgeOrSideBySide,
-        JoinAtTopRidge,
-        SideBySide
-    }
-
     [Serializable]
     public struct SolarPanelPreset
     {
@@ -43,46 +36,33 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
     [Range(0f, 24f)]
     public float hourOfDay = 14.0f;
 
-    [Header("Primary Roof Facing & Tilt (Real-World Limits)")]
-    [Tooltip("0° = flat roof, up to 75° = steep pitched roof")]
-    [Range(0f, 75f)]
+    [Header("Primary Roof Facing & Tilt")]
+    [Tooltip("0 = flat roof, 90 = vertical wall")]
+    [Range(0f, 90f)]
     public float roofTilt = 25.0f;
 
     [Tooltip("Facing direction / azimuth clockwise from North (0=N, 90=E, 180=S, 270=W)")]
     [Range(0f, 360f)]
     public float roofAzimuth = 180.0f;
 
-    [Header("Opposite Roof Facing & Tilt")]
-    [Tooltip("Independent facing azimuth clockwise from North (0=N, 90=E, 180=S, 270=W)")]
-    [Range(0f, 360f)]
-    public float oppositeRoofAzimuth = 0.0f;
-
-    [Tooltip("If true, automatically sets Opposite Roof Azimuth to Primary + 180° when Primary Azimuth changes")]
-    public bool autoSyncOppositeAzimuth = false;
-
-    [Tooltip("Independent tilt angle for the opposite roof (0° = flat, up to 75° = steep pitch)")]
-    [Range(0f, 75f)]
+    [Header("Opposite Roof Tilt (Azimuth Always +180°)")]
+    [Tooltip("Independent tilt angle for the opposite side (0 = flat roof, 90 = vertical wall)")]
+    [Range(0f, 90f)]
     public float oppositeRoofTilt = 25.0f;
 
-    [Header("Roof Merging & Geometry")]
-    public RoofMergeMode mergeMode = RoofMergeMode.AutoRidgeOrSideBySide;
+    [Header("Ridge / Gable Seam Alignment")]
+    [Tooltip("Join both roof slabs at a shared top ridge instead of intersecting at their centers")]
+    public bool joinAtTopRidge = true;
 
-    [Tooltip("Slope length along each roof's local Z axis")]
+    [Tooltip("Slope length along each roof's local Z axis (used to place the top edge on the ridge)")]
     [Min(0.1f)]
     public float roofSlopeLength = 4.0f;
 
-    [Tooltip("Width along each roof's local X axis (used for side-by-side placement)")]
-    [Min(0.1f)]
-    public float roofWidth = 6.0f;
-
-    [Tooltip("Spacing between slopes when placed side-by-side (0 = seamless / single roof)")]
-    [Min(0f)]
-    public float sideBySideGap = 0.0f;
-
-    [Tooltip("World Y height of the shared roof ridge / reference height")]
+    [Tooltip("World Y height of the shared roof ridge")]
     public float ridgeHeight = 2.0f;
 
     [Header("Top 5 Solar Panels in Nigeria")]
+    [Tooltip("0 = Jinko Tiger Neo, 1 = LONGi Hi-MO 6, 2 = JA Solar DeepBlue 3.0, 3 = Canadian Solar HiKu6, 4 = Trina Vertex S")]
     [Range(0, 4)]
     public int selectedPanelIndex = 0;
 
@@ -95,14 +75,10 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         new SolarPanelPreset("5. Trina Solar Vertex S", 0.211f, "21.1% | Hot climate")
     };
 
-    [Header("Solar PV Areas & Site Parameters")]
-    [Tooltip("Usable solar area in m² for the primary roof (does NOT resize 3D roof object)")]
+    [Header("Solar PV & Site Parameters")]
+    [Tooltip("Usable solar area in m² per roof side for power math only (does NOT change 3D roof visual size)")]
     [Min(0.1f)]
     public float roofAreaSquareMeters = 24.0f;
-
-    [Tooltip("Usable solar area in m² for the opposite roof (does NOT resize 3D roof object)")]
-    [Min(0.1f)]
-    public float oppositeRoofAreaSquareMeters = 24.0f;
 
     [Range(0.05f, 0.45f)]
     public float panelEfficiency = 0.223f;
@@ -133,7 +109,6 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
     public bool buildRuntimeUI = true;
     public Text readoutText;
     public InputField roofAreaInputField;
-    public InputField oppositeRoofAreaInputField;
 
     [Header("Live Calculated Outputs - Primary Side (Read-Only)")]
     [SerializeField] private float sunAltitudeDeg;
@@ -146,6 +121,7 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
     [SerializeField] private float estimatedPowerKilowatts;
 
     [Header("Live Calculated Outputs - Opposite Side (Read-Only)")]
+    [SerializeField] private float oppositeAzimuthDeg;
     [SerializeField] private float oppositeAngleOfIncidenceDeg;
     [SerializeField] private float oppositeIrradianceWm2;
     [SerializeField] private float oppositePowerWatts;
@@ -162,12 +138,10 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
     private Image[] panelRowBackgrounds;
     private int lastSelectedPanelIndex = -1;
 
-    private float lastLat, lastLng, lastHour, lastTilt, lastOppTilt, lastAzimuth, lastOppAzimuth;
-    private float lastSlopeLen, lastWidth, lastGap, lastRidgeY;
-    private float lastArea, lastOppArea, lastEff, lastPr, lastAlbedo, lastTrans;
+    private float lastLat, lastLng, lastHour, lastTilt, lastOppTilt, lastAzimuth, lastSlopeLen, lastRidgeY;
+    private float lastArea, lastEff, lastPr, lastAlbedo, lastTrans;
     private int lastDay;
-    private bool lastAlignMode, lastAutoSyncOppAz;
-    private RoofMergeMode lastMergeMode;
+    private bool lastAlignMode, lastJoinRidge;
     private bool hasCachedState;
 
     private void Awake()
@@ -175,17 +149,12 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         ResolveReferences();
         ApplySelectedPanelPreset(selectedPanelIndex, recalculate: false);
 
-        if (autoSyncOppositeAzimuth)
-        {
-            oppositeRoofAzimuth = (roofAzimuth + 180f) % 360f;
-        }
-
         if (Application.isPlaying && buildRuntimeUI)
         {
             BuildDefaultUI();
         }
 
-        RecalculateAll(logResult: false, syncInputFields: true);
+        RecalculateAll(logResult: false, syncInputField: true);
         SnapSceneTargetsImmediately();
         UpdateSunHorizonState();
     }
@@ -208,14 +177,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             ApplySelectedPanelPreset(selectedPanelIndex, recalculate: false);
         }
 
-        if (autoSyncOppositeAzimuth && !Mathf.Approximately(roofAzimuth, lastAzimuth))
-        {
-            oppositeRoofAzimuth = (roofAzimuth + 180f) % 360f;
-        }
-
         if (HasInputsChanged())
         {
-            RecalculateAll(logResult: logChangesToConsole, syncInputFields: false);
+            RecalculateAll(logResult: logChangesToConsole, syncInputField: false);
         }
 
         float step = turnSpeed * Time.deltaTime;
@@ -249,26 +213,16 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
 
     private void OnValidate()
     {
-        roofTilt = Mathf.Clamp(roofTilt, 0f, 75f);
-        oppositeRoofTilt = Mathf.Clamp(oppositeRoofTilt, 0f, 75f);
-
 #if UNITY_EDITOR
         EditorApplication.delayCall += () =>
         {
             if (this == null) return;
             ResolveReferences();
-
-            if (autoSyncOppositeAzimuth && !Mathf.Approximately(roofAzimuth, lastAzimuth))
-            {
-                oppositeRoofAzimuth = (roofAzimuth + 180f) % 360f;
-            }
-
             if (selectedPanelIndex != lastSelectedPanelIndex)
             {
                 ApplySelectedPanelPreset(selectedPanelIndex, recalculate: false);
             }
-
-            RecalculateAll(logResult: false, syncInputFields: true);
+            RecalculateAll(logResult: false, syncInputField: true);
 
             if (!Application.isPlaying)
             {
@@ -277,13 +231,6 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             }
         };
 #endif
-    }
-
-    [ContextMenu("Set Opposite Azimuth to Primary + 180°")]
-    public void SnapOppositeAzimuth180()
-    {
-        oppositeRoofAzimuth = (roofAzimuth + 180f) % 360f;
-        RecalculateAll(logResult: logChangesToConsole, syncInputFields: false);
     }
 
     public void SelectPanelPreset(int index)
@@ -302,7 +249,7 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
 
         if (recalculate)
         {
-            RecalculateAll(logResult: logChangesToConsole, syncInputFields: false);
+            RecalculateAll(logResult: logChangesToConsole, syncInputField: false);
         }
     }
 
@@ -353,58 +300,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         return ridgePoint + horizDir * horizontalStep + Vector3.up * verticalStep;
     }
 
-    private void ComputeMergedRoofPositions(
-        out Vector3 primaryPos,
-        out Vector3 oppositePos)
-    {
-        float azRad = Mathf.Deg2Rad * roofAzimuth;
-        Vector3 primaryDir = new Vector3(Mathf.Sin(azRad), 0f, Mathf.Cos(azRad)).normalized;
-        Vector3 rightDir = Vector3.Cross(Vector3.up, primaryDir).normalized;
-
-        float azDiff = Mathf.DeltaAngle(roofAzimuth, oppositeRoofAzimuth);
-        float tiltDiff = Mathf.Abs(roofTilt - oppositeRoofTilt);
-        bool nearlyCoplanarOrSameFacing = Mathf.Abs(azDiff) <= 5f && tiltDiff <= 5f;
-
-        bool useSideBySide =
-            mergeMode == RoofMergeMode.SideBySide ||
-            (mergeMode == RoofMergeMode.AutoRidgeOrSideBySide && nearlyCoplanarOrSameFacing);
-
-        if (useSideBySide)
-        {
-            // Two slopes side-by-side act like one unified roof across the width axis
-            float lateralOffset = (roofWidth + sideBySideGap) * 0.5f;
-            float primarySlopeHalfHoriz = (roofSlopeLength * 0.5f) * Mathf.Cos(Mathf.Deg2Rad * roofTilt);
-            float primarySlopeHalfVert = (roofSlopeLength * 0.5f) * Mathf.Sin(Mathf.Deg2Rad * roofTilt);
-
-            float oppSlopeHalfHoriz = (roofSlopeLength * 0.5f) * Mathf.Cos(Mathf.Deg2Rad * oppositeRoofTilt);
-            float oppSlopeHalfVert = (roofSlopeLength * 0.5f) * Mathf.Sin(Mathf.Deg2Rad * oppositeRoofTilt);
-
-            float oppAzRad = Mathf.Deg2Rad * oppositeRoofAzimuth;
-            Vector3 oppDir = new Vector3(Mathf.Sin(oppAzRad), 0f, Mathf.Cos(oppAzRad)).normalized;
-
-            Vector3 baseAnchor = new Vector3(0f, ridgeHeight, 0f);
-            primaryPos = baseAnchor
-                - rightDir * lateralOffset
-                + primaryDir * primarySlopeHalfHoriz
-                - Vector3.up * primarySlopeHalfVert;
-
-            oppositePos = baseAnchor
-                + rightDir * lateralOffset
-                + oppDir * oppSlopeHalfHoriz
-                - Vector3.up * oppSlopeHalfVert;
-        }
-        else
-        {
-            // Angled or opposite slopes meet at a shared top ridge point
-            Vector3 ridgePoint = new Vector3(0f, ridgeHeight, 0f);
-            primaryPos = ComputeCenterFromTopRidge(ridgePoint, roofAzimuth, roofTilt, roofSlopeLength);
-            oppositePos = ComputeCenterFromTopRidge(ridgePoint, oppositeRoofAzimuth, oppositeRoofTilt, roofSlopeLength);
-        }
-    }
-
     private void BuildDefaultUI()
     {
-        if (readoutText != null && roofAreaInputField != null && oppositeRoofAreaInputField != null) return;
+        if (readoutText != null && roofAreaInputField != null) return;
 
         if (FindAnyObjectByType<EventSystem>() == null)
         {
@@ -443,33 +341,52 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         panelRect.anchorMax = new Vector2(0f, 1f);
         panelRect.pivot = new Vector2(0f, 1f);
         panelRect.anchoredPosition = new Vector2(16f, -16f);
-        panelRect.sizeDelta = new Vector2(440f, 585f);
+        panelRect.sizeDelta = new Vector2(430f, 545f);
 
-        // Primary Roof Area Input
-        CreateAreaInputRow(
-            panelObj.transform,
-            uiFont,
-            "PrimaryAreaRow",
-            "Primary Area (m²):",
-            -14f,
-            roofAreaSquareMeters,
-            OnPrimaryAreaChanged,
-            out roofAreaInputField
-        );
+        GameObject labelObj = new GameObject("AreaLabel");
+        labelObj.transform.SetParent(panelObj.transform, false);
+        Text areaLabel = labelObj.AddComponent<Text>();
+        areaLabel.font = uiFont;
+        areaLabel.fontSize = 14;
+        areaLabel.color = Color.white;
+        areaLabel.text = "Roof Area (m²):";
+        RectTransform labelRect = labelObj.GetComponent<RectTransform>();
+        labelRect.anchorMin = new Vector2(0f, 1f);
+        labelRect.anchorMax = new Vector2(0f, 1f);
+        labelRect.pivot = new Vector2(0f, 1f);
+        labelRect.anchoredPosition = new Vector2(14f, -14f);
+        labelRect.sizeDelta = new Vector2(120f, 26f);
 
-        // Opposite Roof Area Input
-        CreateAreaInputRow(
-            panelObj.transform,
-            uiFont,
-            "OppositeAreaRow",
-            "Opposite Area (m²):",
-            -44f,
-            oppositeRoofAreaSquareMeters,
-            OnOppositeAreaChanged,
-            out oppositeRoofAreaInputField
-        );
+        GameObject inputObj = new GameObject("RoofAreaInput");
+        inputObj.transform.SetParent(panelObj.transform, false);
+        Image inputBg = inputObj.AddComponent<Image>();
+        inputBg.color = Color.white;
+        RectTransform inputRect = inputObj.GetComponent<RectTransform>();
+        inputRect.anchorMin = new Vector2(0f, 1f);
+        inputRect.anchorMax = new Vector2(0f, 1f);
+        inputRect.pivot = new Vector2(0f, 1f);
+        inputRect.anchoredPosition = new Vector2(138f, -14f);
+        inputRect.sizeDelta = new Vector2(110f, 26f);
 
-        // Top 5 Nigerian Solar Panels Table Header
+        GameObject inputTextObj = new GameObject("Text");
+        inputTextObj.transform.SetParent(inputObj.transform, false);
+        Text inputTextComp = inputTextObj.AddComponent<Text>();
+        inputTextComp.font = uiFont;
+        inputTextComp.fontSize = 14;
+        inputTextComp.color = Color.black;
+        inputTextComp.supportRichText = false;
+        RectTransform inputTextRect = inputTextObj.GetComponent<RectTransform>();
+        inputTextRect.anchorMin = Vector2.zero;
+        inputTextRect.anchorMax = Vector2.one;
+        inputTextRect.offsetMin = new Vector2(6f, 2f);
+        inputTextRect.offsetMax = new Vector2(-6f, -2f);
+
+        roofAreaInputField = inputObj.AddComponent<InputField>();
+        roofAreaInputField.textComponent = inputTextComp;
+        roofAreaInputField.contentType = InputField.ContentType.DecimalNumber;
+        roofAreaInputField.text = roofAreaSquareMeters.ToString("0.##");
+        roofAreaInputField.onEndEdit.AddListener(OnRoofAreaInputChanged);
+
         GameObject tableHeaderObj = new GameObject("PanelTableHeader");
         tableHeaderObj.transform.SetParent(panelObj.transform, false);
         Text headerText = tableHeaderObj.AddComponent<Text>();
@@ -482,12 +399,12 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         headerRect.anchorMin = new Vector2(0f, 1f);
         headerRect.anchorMax = new Vector2(0f, 1f);
         headerRect.pivot = new Vector2(0f, 1f);
-        headerRect.anchoredPosition = new Vector2(14f, -78f);
-        headerRect.sizeDelta = new Vector2(412f, 22f);
+        headerRect.anchoredPosition = new Vector2(14f, -48f);
+        headerRect.sizeDelta = new Vector2(402f, 22f);
 
         int count = nigerianTopPanels != null ? nigerianTopPanels.Length : 0;
         panelRowBackgrounds = new Image[count];
-        float rowStartY = -102f;
+        float rowStartY = -72f;
         float rowHeight = 28f;
         float rowSpacing = 31f;
 
@@ -510,7 +427,7 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             rowRect.anchorMax = new Vector2(0f, 1f);
             rowRect.pivot = new Vector2(0f, 1f);
             rowRect.anchoredPosition = new Vector2(14f, rowStartY - i * rowSpacing);
-            rowRect.sizeDelta = new Vector2(412f, rowHeight);
+            rowRect.sizeDelta = new Vector2(402f, rowHeight);
 
             GameObject rowTextObj = new GameObject("RowText");
             rowTextObj.transform.SetParent(rowObj.transform, false);
@@ -543,80 +460,15 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         textRect.anchorMax = new Vector2(0f, 1f);
         textRect.pivot = new Vector2(0f, 1f);
         textRect.anchoredPosition = new Vector2(14f, readoutTopY);
-        textRect.sizeDelta = new Vector2(412f, 310f);
+        textRect.sizeDelta = new Vector2(402f, 300f);
     }
 
-    private static void CreateAreaInputRow(
-        Transform parent,
-        Font uiFont,
-        string rowName,
-        string labelString,
-        float yPos,
-        float initialValue,
-        UnityEngine.Events.UnityAction<string> onEndEditAction,
-        out InputField createdInput)
-    {
-        GameObject rowObj = new GameObject(rowName);
-        rowObj.transform.SetParent(parent, false);
-        RectTransform rowRect = rowObj.GetComponent<RectTransform>();
-        rowRect.anchorMin = new Vector2(0f, 1f);
-        rowRect.anchorMax = new Vector2(0f, 1f);
-        rowRect.pivot = new Vector2(0f, 1f);
-        rowRect.anchoredPosition = new Vector2(14f, yPos);
-        rowRect.sizeDelta = new Vector2(412f, 26f);
-
-        GameObject labelObj = new GameObject("Label");
-        labelObj.transform.SetParent(rowObj.transform, false);
-        Text label = labelObj.AddComponent<Text>();
-        label.font = uiFont;
-        label.fontSize = 14;
-        label.alignment = TextAnchor.MiddleLeft;
-        label.color = Color.white;
-        label.text = labelString;
-        RectTransform labelRect = labelObj.GetComponent<RectTransform>();
-        labelRect.anchorMin = new Vector2(0f, 0f);
-        labelRect.anchorMax = new Vector2(0f, 1f);
-        labelRect.pivot = new Vector2(0f, 0.5f);
-        labelRect.anchoredPosition = new Vector2(0f, 0f);
-        labelRect.sizeDelta = new Vector2(150f, 0f);
-
-        GameObject inputObj = new GameObject("Input");
-        inputObj.transform.SetParent(rowObj.transform, false);
-        Image inputBg = inputObj.AddComponent<Image>();
-        inputBg.color = Color.white;
-        RectTransform inputRect = inputObj.GetComponent<RectTransform>();
-        inputRect.anchorMin = new Vector2(0f, 0f);
-        inputRect.anchorMax = new Vector2(0f, 1f);
-        inputRect.pivot = new Vector2(0f, 0.5f);
-        inputRect.anchoredPosition = new Vector2(154f, 0f);
-        inputRect.sizeDelta = new Vector2(110f, 0f);
-
-        GameObject inputTextObj = new GameObject("Text");
-        inputTextObj.transform.SetParent(inputObj.transform, false);
-        Text inputTextComp = inputTextObj.AddComponent<Text>();
-        inputTextComp.font = uiFont;
-        inputTextComp.fontSize = 14;
-        inputTextComp.color = Color.black;
-        inputTextComp.supportRichText = false;
-        RectTransform inputTextRect = inputTextObj.GetComponent<RectTransform>();
-        inputTextRect.anchorMin = Vector2.zero;
-        inputTextRect.anchorMax = Vector2.one;
-        inputTextRect.offsetMin = new Vector2(6f, 2f);
-        inputTextRect.offsetMax = new Vector2(-6f, -2f);
-
-        createdInput = inputObj.AddComponent<InputField>();
-        createdInput.textComponent = inputTextComp;
-        createdInput.contentType = InputField.ContentType.DecimalNumber;
-        createdInput.text = initialValue.ToString("0.##");
-        createdInput.onEndEdit.AddListener(onEndEditAction);
-    }
-
-    private void OnPrimaryAreaChanged(string rawText)
+    private void OnRoofAreaInputChanged(string rawText)
     {
         if (float.TryParse(rawText, out float parsedArea) && parsedArea >= 0.1f)
         {
             roofAreaSquareMeters = parsedArea;
-            RecalculateAll(logResult: logChangesToConsole, syncInputFields: false);
+            RecalculateAll(logResult: logChangesToConsole, syncInputField: false);
         }
         else if (roofAreaInputField != null)
         {
@@ -624,31 +476,11 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         }
     }
 
-    private void OnOppositeAreaChanged(string rawText)
+    private void RefreshUI(bool syncInputField)
     {
-        if (float.TryParse(rawText, out float parsedArea) && parsedArea >= 0.1f)
+        if (syncInputField && roofAreaInputField != null && !roofAreaInputField.isFocused)
         {
-            oppositeRoofAreaSquareMeters = parsedArea;
-            RecalculateAll(logResult: logChangesToConsole, syncInputFields: false);
-        }
-        else if (oppositeRoofAreaInputField != null)
-        {
-            oppositeRoofAreaInputField.text = oppositeRoofAreaSquareMeters.ToString("0.##");
-        }
-    }
-
-    private void RefreshUI(bool syncInputFields)
-    {
-        if (syncInputFields)
-        {
-            if (roofAreaInputField != null && !roofAreaInputField.isFocused)
-            {
-                roofAreaInputField.text = roofAreaSquareMeters.ToString("0.##");
-            }
-            if (oppositeRoofAreaInputField != null && !oppositeRoofAreaInputField.isFocused)
-            {
-                oppositeRoofAreaInputField.text = oppositeRoofAreaSquareMeters.ToString("0.##");
-            }
+            roofAreaInputField.text = roofAreaSquareMeters.ToString("0.##");
         }
 
         if (readoutText != null)
@@ -658,15 +490,15 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
                 : "Custom";
 
             readoutText.text =
-                $"Panel: {activePanelName} ({panelEfficiency * 100f:F1}%)\n" +
-                $"Day: {dayOfYear}  |  Hour: {FormatHour(hourOfDay)}  |  Mode: {mergeMode}\n" +
+                $"Active Panel: {activePanelName} ({panelEfficiency * 100f:F1}% eff.)\n" +
+                $"Day: {dayOfYear}  |  Hour: {FormatHour(hourOfDay)}\n" +
                 $"Sun Alt: {sunAltitudeDeg:F1}°  |  Sun Az: {sunAzimuthDeg:F1}°\n" +
-                $"--- Primary (Az {roofAzimuth:F0}°, Tilt {roofTilt:F0}°, {roofAreaSquareMeters:F1} m²) ---\n" +
+                $"--- Primary Side (Az {roofAzimuth:F0}°, Tilt {roofTilt:F0}°) ---\n" +
                 $"Incidence: {angleOfIncidenceDeg:F1}°  |  Irradiance: {roofIrradianceWm2:F1} W/m²\n" +
-                $"Power: {estimatedPowerWatts:F0} W ({estimatedPowerKilowatts:F2} kW)\n" +
-                $"--- Opposite (Az {oppositeRoofAzimuth:F0}°, Tilt {oppositeRoofTilt:F0}°, {oppositeRoofAreaSquareMeters:F1} m²) ---\n" +
+                $"Power ({roofAreaSquareMeters:F1} m²): {estimatedPowerWatts:F0} W ({estimatedPowerKilowatts:F2} kW)\n" +
+                $"--- Opposite Side (Az {oppositeAzimuthDeg:F0}°, Tilt {oppositeRoofTilt:F0}°) ---\n" +
                 $"Incidence: {oppositeAngleOfIncidenceDeg:F1}°  |  Irradiance: {oppositeIrradianceWm2:F1} W/m²\n" +
-                $"Power: {oppositePowerWatts:F0} W ({oppositePowerKilowatts:F2} kW)";
+                $"Power ({roofAreaSquareMeters:F1} m²): {oppositePowerWatts:F0} W ({oppositePowerKilowatts:F2} kW)";
         }
     }
 
@@ -724,20 +556,15 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
                !Mathf.Approximately(roofTilt, lastTilt) ||
                !Mathf.Approximately(oppositeRoofTilt, lastOppTilt) ||
                !Mathf.Approximately(roofAzimuth, lastAzimuth) ||
-               !Mathf.Approximately(oppositeRoofAzimuth, lastOppAzimuth) ||
                !Mathf.Approximately(roofSlopeLength, lastSlopeLen) ||
-               !Mathf.Approximately(roofWidth, lastWidth) ||
-               !Mathf.Approximately(sideBySideGap, lastGap) ||
                !Mathf.Approximately(ridgeHeight, lastRidgeY) ||
                !Mathf.Approximately(roofAreaSquareMeters, lastArea) ||
-               !Mathf.Approximately(oppositeRoofAreaSquareMeters, lastOppArea) ||
                !Mathf.Approximately(panelEfficiency, lastEff) ||
                !Mathf.Approximately(performanceRatio, lastPr) ||
                !Mathf.Approximately(groundAlbedo, lastAlbedo) ||
                !Mathf.Approximately(atmosphericTransmittance, lastTrans) ||
                alignToSunIncidence != lastAlignMode ||
-               autoSyncOppositeAzimuth != lastAutoSyncOppAz ||
-               mergeMode != lastMergeMode;
+               joinAtTopRidge != lastJoinRidge;
     }
 
     private void CacheInputs()
@@ -749,20 +576,15 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         lastTilt = roofTilt;
         lastOppTilt = oppositeRoofTilt;
         lastAzimuth = roofAzimuth;
-        lastOppAzimuth = oppositeRoofAzimuth;
         lastSlopeLen = roofSlopeLength;
-        lastWidth = roofWidth;
-        lastGap = sideBySideGap;
         lastRidgeY = ridgeHeight;
         lastArea = roofAreaSquareMeters;
-        lastOppArea = oppositeRoofAreaSquareMeters;
         lastEff = panelEfficiency;
         lastPr = performanceRatio;
         lastAlbedo = groundAlbedo;
         lastTrans = atmosphericTransmittance;
         lastAlignMode = alignToSunIncidence;
-        lastAutoSyncOppAz = autoSyncOppositeAzimuth;
-        lastMergeMode = mergeMode;
+        lastJoinRidge = joinAtTopRidge;
         hasCachedState = true;
     }
 
@@ -770,17 +592,13 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
     public void ForceRecalculateNow()
     {
         ResolveReferences();
-        RecalculateAll(logResult: true, syncInputFields: true);
+        RecalculateAll(logResult: true, syncInputField: true);
         SnapSceneTargetsImmediately();
         UpdateSunHorizonState();
     }
 
-    public void RecalculateAll(bool logResult = false, bool syncInputFields = true)
+    public void RecalculateAll(bool logResult = false, bool syncInputField = true)
     {
-        roofTilt = Mathf.Clamp(roofTilt, 0f, 75f);
-        oppositeRoofTilt = Mathf.Clamp(oppositeRoofTilt, 0f, 75f);
-
-        // 1. Solar geometry
         double dayAngleRad = (2.0 * Math.PI / 365.25) * (dayOfYear - 1 + hourOfDay / 24.0);
 
         double distanceCorrection = 1.000110
@@ -835,7 +653,6 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             sunAzimuthDeg = 360f - sunAzimuthDeg;
         }
 
-        // 2. Vectors in Unity world space (X = East, Y = Up, Z = North)
         float altRad = Mathf.Deg2Rad * sunAltitudeDeg;
         float sunAzRad = Mathf.Deg2Rad * sunAzimuthDeg;
         Vector3 sunDir = new Vector3(
@@ -852,8 +669,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             Mathf.Sin(tiltRad) * Mathf.Cos(roofAzRad)
         ).normalized;
 
+        oppositeAzimuthDeg = (roofAzimuth + 180f) % 360f;
         float oppTiltRad = Mathf.Deg2Rad * oppositeRoofTilt;
-        float oppAzRad = Mathf.Deg2Rad * oppositeRoofAzimuth;
+        float oppAzRad = Mathf.Deg2Rad * oppositeAzimuthDeg;
         Vector3 oppositeNormal = new Vector3(
             Mathf.Sin(oppTiltRad) * Mathf.Sin(oppAzRad),
             Mathf.Cos(oppTiltRad),
@@ -866,7 +684,6 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         float dotSunOpposite = Vector3.Dot(sunDir, oppositeNormal);
         oppositeAngleOfIncidenceDeg = Mathf.Rad2Deg * Mathf.Acos(Mathf.Clamp01(dotSunOpposite));
 
-        // 3. Irradiance calculations (W/m²) for primary and opposite roof slopes
         double diffuseViewFactorPrimary = (1.0 + Math.Cos(tiltRad)) * 0.5;
         double groundViewFactorPrimary = (1.0 - Math.Cos(tiltRad)) * 0.5;
 
@@ -911,20 +728,18 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             oppositeIrradianceWm2 = (float)(directOpposite + diffuseOpposite + reflectedOpposite);
         }
 
-        // 4. Solar power generation (W and kW) using each side's own area
-        double efficiencyAndLosses = panelEfficiency * performanceRatio;
-        estimatedPowerWatts = (float)(roofIrradianceWm2 * roofAreaSquareMeters * efficiencyAndLosses);
+        double systemFactor = roofAreaSquareMeters * panelEfficiency * performanceRatio;
+        estimatedPowerWatts = (float)(roofIrradianceWm2 * systemFactor);
         estimatedPowerKilowatts = estimatedPowerWatts / 1000f;
 
-        oppositePowerWatts = (float)(oppositeIrradianceWm2 * oppositeRoofAreaSquareMeters * efficiencyAndLosses);
+        oppositePowerWatts = (float)(oppositeIrradianceWm2 * systemFactor);
         oppositePowerKilowatts = oppositePowerWatts / 1000f;
 
-        // 5. Target positions & rotations for primary roof, opposite roof, and directional sun light
         Quaternion primaryYaw = Quaternion.Euler(0f, roofAzimuth, 0f);
         Quaternion primaryPitch = Quaternion.Euler(roofTilt, 0f, 0f);
         targetRoofRotation = primaryYaw * primaryPitch;
 
-        Quaternion oppositeYaw = Quaternion.Euler(0f, oppositeRoofAzimuth, 0f);
+        Quaternion oppositeYaw = Quaternion.Euler(0f, oppositeAzimuthDeg, 0f);
         Quaternion oppositePitch = Quaternion.Euler(oppositeRoofTilt, 0f, 0f);
         targetOppositeRoofRotation = oppositeYaw * oppositePitch;
 
@@ -934,7 +749,22 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             targetOppositeRoofRotation *= Quaternion.Euler(oppositeAngleOfIncidenceDeg, 0f, 0f);
         }
 
-        ComputeMergedRoofPositions(out targetRoofPosition, out targetOppositeRoofPosition);
+        if (joinAtTopRidge)
+        {
+            Vector3 ridgePoint = new Vector3(0f, ridgeHeight, 0f);
+            targetRoofPosition = ComputeCenterFromTopRidge(ridgePoint, roofAzimuth, roofTilt, roofSlopeLength);
+            targetOppositeRoofPosition = ComputeCenterFromTopRidge(
+                ridgePoint,
+                oppositeAzimuthDeg,
+                oppositeRoofTilt,
+                roofSlopeLength
+            );
+        }
+        else
+        {
+            targetRoofPosition = Vector3.zero;
+            targetOppositeRoofPosition = Vector3.zero;
+        }
 
         if (sunDir.sqrMagnitude > 0.0001f)
         {
@@ -942,15 +772,16 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         }
 
         CacheInputs();
-        RefreshUI(syncInputFields);
+        RefreshUI(syncInputField);
 
         if (logResult)
         {
             Debug.Log(
                 $"<b>--- Solar Irradiance & Roof Power ---</b>\n" +
-                $"Primary (Az {roofAzimuth:F0}°, Tilt {roofTilt:F1}°, {roofAreaSquareMeters:F1} m²): {roofIrradianceWm2:F1} W/m² | {estimatedPowerWatts:F0} W ({estimatedPowerKilowatts:F2} kW)\n" +
-                $"Opposite (Az {oppositeRoofAzimuth:F0}°, Tilt {oppositeRoofTilt:F1}°, {oppositeRoofAreaSquareMeters:F1} m²): {oppositeIrradianceWm2:F1} W/m² | {oppositePowerWatts:F0} W ({oppositePowerKilowatts:F2} kW)"
+                $"Panel: {nigerianTopPanels[selectedPanelIndex].brandAndModel} ({panelEfficiency * 100f:F1}%)\n" +
+                $"Primary (Az {roofAzimuth:F0}°, Tilt {roofTilt:F1}°): {roofIrradianceWm2:F1} W/m² | {estimatedPowerWatts:F0} W ({estimatedPowerKilowatts:F2} kW)\n" +
+                $"Opposite (Az {oppositeAzimuthDeg:F0}°, Tilt {oppositeRoofTilt:F1}°): {oppositeIrradianceWm2:F1} W/m² | {oppositePowerWatts:F0} W ({oppositePowerKilowatts:F2} kW)"
             );
         }
     }
-}git 
+}

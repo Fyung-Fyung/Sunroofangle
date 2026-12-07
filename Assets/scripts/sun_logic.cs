@@ -27,8 +27,10 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
     private sealed class PowerCurveGraphic : MaskableGraphic
     {
         private readonly List<Vector2> normalizedPoints = new List<Vector2>();
-        private Color lineColor = new Color(0.25f, 0.85f, 1f, 1f);
-        private float lineThickness = 3f;
+        private Color lineColor = new Color(0.20f, 0.90f, 1.00f, 1.00f);
+        private float lineThickness = 4f;
+
+        public override Texture mainTexture => Texture2D.whiteTexture;
 
         public void SetPoints(List<Vector2> points, Color color, float thickness)
         {
@@ -38,8 +40,8 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
                 normalizedPoints.AddRange(points);
             }
             lineColor = color;
-            lineThickness = Mathf.Max(1f, thickness);
-            SetVerticesDirty();
+            lineThickness = Mathf.Max(1.5f, thickness);
+            SetAllDirty();
         }
 
         protected override void OnPopulateMesh(VertexHelper vh)
@@ -48,9 +50,11 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             if (normalizedPoints.Count < 2) return;
 
             Rect rect = GetPixelAdjustedRect();
-            if (rect.width <= 1f || rect.height <= 1f) return;
+            if (rect.width <= 2f || rect.height <= 2f) return;
 
             float halfT = lineThickness * 0.5f;
+            UIVertex vert = UIVertex.simpleVert;
+            vert.color = lineColor;
 
             for (int i = 0; i < normalizedPoints.Count - 1; i++)
             {
@@ -63,30 +67,27 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
                     rect.yMin + Mathf.Clamp01(normalizedPoints[i + 1].y) * rect.height
                 );
 
-                Vector2 dir = p1 - p0;
-                float len = dir.magnitude;
-                if (len < 0.001f) continue;
+                Vector2 seg = p1 - p0;
+                float segLen = seg.magnitude;
+                if (segLen < 0.0001f) continue;
 
-                Vector2 normal = new Vector2(-dir.y / len, dir.x / len) * halfT;
+                Vector2 perp = new Vector2(-seg.y / segLen, seg.x / segLen) * halfT;
 
-                int baseIndex = vh.currentVertCount;
-                UIVertex v = UIVertex.simpleVert;
-                v.color = lineColor;
+                int idx = vh.currentVertCount;
+                vert.position = p0 - perp;
+                vh.AddVert(vert);
 
-                v.position = p0 - normal;
-                vh.AddVert(v);
+                vert.position = p0 + perp;
+                vh.AddVert(vert);
 
-                v.position = p0 + normal;
-                vh.AddVert(v);
+                vert.position = p1 + perp;
+                vh.AddVert(vert);
 
-                v.position = p1 + normal;
-                vh.AddVert(v);
+                vert.position = p1 - perp;
+                vh.AddVert(vert);
 
-                v.position = p1 - normal;
-                vh.AddVert(v);
-
-                vh.AddTriangle(baseIndex, baseIndex + 1, baseIndex + 2);
-                vh.AddTriangle(baseIndex, baseIndex + 2, baseIndex + 3);
+                vh.AddTriangle(idx, idx + 1, idx + 2);
+                vh.AddTriangle(idx, idx + 2, idx + 3);
             }
         }
     }
@@ -242,6 +243,8 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             Camera.main.transform.position = roofTarget.position + new Vector3(0f, 4.5f, -9.5f);
             Camera.main.transform.LookAt(roofTarget.position);
         }
+
+        RefreshPowerGraph();
     }
 
     private void Update()
@@ -560,9 +563,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
     {
         if (powerCurveGraphic != null) return;
 
-        GameObject cardObj = new GameObject("RightPowerGraphCard", typeof(RectTransform));
+        GameObject cardObj = new GameObject("RightPowerGraphCard", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         cardObj.transform.SetParent(canvasTransform, false);
-        Image cardBg = cardObj.AddComponent<Image>();
+        Image cardBg = cardObj.GetComponent<Image>();
         cardBg.color = new Color(0.08f, 0.10f, 0.14f, 0.90f);
 
         RectTransform cardRect = cardObj.GetComponent<RectTransform>();
@@ -572,9 +575,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         cardRect.anchoredPosition = new Vector2(-16f, -16f);
         cardRect.sizeDelta = new Vector2(430f, 290f);
 
-        GameObject titleObj = new GameObject("GraphTitle", typeof(RectTransform));
+        GameObject titleObj = new GameObject("GraphTitle", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
         titleObj.transform.SetParent(cardObj.transform, false);
-        graphTitleText = titleObj.AddComponent<Text>();
+        graphTitleText = titleObj.GetComponent<Text>();
         graphTitleText.font = uiFont;
         graphTitleText.fontSize = 13;
         graphTitleText.fontStyle = FontStyle.Bold;
@@ -587,9 +590,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         titleRect.anchoredPosition = new Vector2(14f, -12f);
         titleRect.sizeDelta = new Vector2(-28f, 22f);
 
-        GameObject peakObj = new GameObject("PeakLabel", typeof(RectTransform));
+        GameObject peakObj = new GameObject("PeakLabel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
         peakObj.transform.SetParent(cardObj.transform, false);
-        graphPeakLabel = peakObj.AddComponent<Text>();
+        graphPeakLabel = peakObj.GetComponent<Text>();
         graphPeakLabel.font = uiFont;
         graphPeakLabel.fontSize = 11;
         graphPeakLabel.alignment = TextAnchor.UpperRight;
@@ -602,9 +605,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         peakRect.anchoredPosition = new Vector2(10f, -38f);
         peakRect.sizeDelta = new Vector2(56f, 20f);
 
-        GameObject plotBgObj = new GameObject("PlotArea", typeof(RectTransform));
+        GameObject plotBgObj = new GameObject("PlotArea", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
         plotBgObj.transform.SetParent(cardObj.transform, false);
-        Image plotBg = plotBgObj.AddComponent<Image>();
+        Image plotBg = plotBgObj.GetComponent<Image>();
         plotBg.color = new Color(0.04f, 0.06f, 0.09f, 0.95f);
 
         RectTransform plotRect = plotBgObj.GetComponent<RectTransform>();
@@ -613,29 +616,29 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         plotRect.offsetMin = new Vector2(70f, 54f);
         plotRect.offsetMax = new Vector2(-16f, -40f);
 
-        GameObject curveObj = new GameObject("PowerCurve", typeof(RectTransform));
+        GameObject markerObj = new GameObject("StartHourMarker", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        markerObj.transform.SetParent(plotBgObj.transform, false);
+        Image markerImg = markerObj.GetComponent<Image>();
+        markerImg.color = new Color(1f, 0.78f, 0.2f, 0.35f);
+        nowMarkerRect = markerObj.GetComponent<RectTransform>();
+        nowMarkerRect.anchorMin = new Vector2(0f, 0f);
+        nowMarkerRect.anchorMax = new Vector2(0f, 1f);
+        nowMarkerRect.pivot = new Vector2(0.5f, 0.5f);
+        nowMarkerRect.sizeDelta = new Vector2(1f, 0f);
+
+        GameObject curveObj = new GameObject("PowerCurve", typeof(RectTransform), typeof(CanvasRenderer), typeof(PowerCurveGraphic));
         curveObj.transform.SetParent(plotBgObj.transform, false);
-        powerCurveGraphic = curveObj.AddComponent<PowerCurveGraphic>();
+        powerCurveGraphic = curveObj.GetComponent<PowerCurveGraphic>();
         RectTransform curveRect = curveObj.GetComponent<RectTransform>();
         curveRect.anchorMin = Vector2.zero;
         curveRect.anchorMax = Vector2.one;
         curveRect.offsetMin = Vector2.zero;
         curveRect.offsetMax = Vector2.zero;
 
-        GameObject markerObj = new GameObject("StartHourMarker", typeof(RectTransform));
-        markerObj.transform.SetParent(plotBgObj.transform, false);
-        Image markerImg = markerObj.AddComponent<Image>();
-        markerImg.color = new Color(1f, 0.78f, 0.2f, 0.9f);
-        nowMarkerRect = markerObj.GetComponent<RectTransform>();
-        nowMarkerRect.anchorMin = new Vector2(0f, 0f);
-        nowMarkerRect.anchorMax = new Vector2(0f, 1f);
-        nowMarkerRect.pivot = new Vector2(0.5f, 0.5f);
-        nowMarkerRect.sizeDelta = new Vector2(2f, 0f);
-
-        GameObject startLblObj = new GameObject("StartHourLabel", typeof(RectTransform));
+        GameObject startLblObj = new GameObject("StartHourLabel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
         startLblObj.transform.SetParent(cardObj.transform, false);
-        graphStartHourLabel = startLblObj.AddComponent<Text>();
-        startLblObj.GetComponent<Text>().font = uiFont;
+        graphStartHourLabel = startLblObj.GetComponent<Text>();
+        graphStartHourLabel.font = uiFont;
         graphStartHourLabel.fontSize = 11;
         graphStartHourLabel.color = new Color(0.85f, 0.92f, 1f);
         RectTransform startRect = startLblObj.GetComponent<RectTransform>();
@@ -645,9 +648,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         startRect.anchoredPosition = new Vector2(70f, 30f);
         startRect.sizeDelta = new Vector2(120f, 18f);
 
-        GameObject sunsetLblObj = new GameObject("SunsetLabel", typeof(RectTransform));
+        GameObject sunsetLblObj = new GameObject("SunsetLabel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
         sunsetLblObj.transform.SetParent(cardObj.transform, false);
-        graphSunsetLabel = sunsetLblObj.AddComponent<Text>();
+        graphSunsetLabel = sunsetLblObj.GetComponent<Text>();
         graphSunsetLabel.font = uiFont;
         graphSunsetLabel.fontSize = 11;
         graphSunsetLabel.alignment = TextAnchor.UpperRight;
@@ -659,9 +662,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         sunsetRect.anchoredPosition = new Vector2(-16f, 30f);
         sunsetRect.sizeDelta = new Vector2(140f, 18f);
 
-        GameObject summaryObj = new GameObject("GraphSummary", typeof(RectTransform));
+        GameObject summaryObj = new GameObject("GraphSummary", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
         summaryObj.transform.SetParent(cardObj.transform, false);
-        graphSummaryLabel = summaryObj.AddComponent<Text>();
+        graphSummaryLabel = summaryObj.GetComponent<Text>();
         graphSummaryLabel.font = uiFont;
         graphSummaryLabel.fontSize = 12;
         graphSummaryLabel.color = Color.white;
@@ -676,6 +679,8 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
     private void RefreshPowerGraph()
     {
         if (powerCurveGraphic == null) return;
+
+        Canvas.ForceUpdateCanvases();
 
         float startHour = Mathf.Clamp(hourOfDay, 0f, 24f);
         float sunsetHour = FindSunsetHourAfter(startHour);
@@ -722,7 +727,7 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             normalized.Add(new Vector2(rawSamples[i].x, Mathf.Clamp01(rawSamples[i].y / maxKw)));
         }
 
-        powerCurveGraphic.SetPoints(normalized, new Color(0.25f, 0.85f, 1f, 1f), 3f);
+        powerCurveGraphic.SetPoints(normalized, new Color(0.20f, 0.90f, 1.00f, 1.00f), 4f);
 
         if (nowMarkerRect != null)
         {

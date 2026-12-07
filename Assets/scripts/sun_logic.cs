@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -20,6 +21,73 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             this.brandAndModel = brandAndModel;
             this.efficiency = efficiency;
             this.notes = notes;
+        }
+    }
+
+    private sealed class PowerCurveGraphic : MaskableGraphic
+    {
+        private readonly List<Vector2> normalizedPoints = new List<Vector2>();
+        private Color lineColor = new Color(0.25f, 0.85f, 1f, 1f);
+        private float lineThickness = 3f;
+
+        public void SetPoints(List<Vector2> points, Color color, float thickness)
+        {
+            normalizedPoints.Clear();
+            if (points != null)
+            {
+                normalizedPoints.AddRange(points);
+            }
+            lineColor = color;
+            lineThickness = Mathf.Max(1f, thickness);
+            SetVerticesDirty();
+        }
+
+        protected override void OnPopulateMesh(VertexHelper vh)
+        {
+            vh.Clear();
+            if (normalizedPoints.Count < 2) return;
+
+            Rect rect = GetPixelAdjustedRect();
+            if (rect.width <= 1f || rect.height <= 1f) return;
+
+            float halfT = lineThickness * 0.5f;
+
+            for (int i = 0; i < normalizedPoints.Count - 1; i++)
+            {
+                Vector2 p0 = new Vector2(
+                    rect.xMin + Mathf.Clamp01(normalizedPoints[i].x) * rect.width,
+                    rect.yMin + Mathf.Clamp01(normalizedPoints[i].y) * rect.height
+                );
+                Vector2 p1 = new Vector2(
+                    rect.xMin + Mathf.Clamp01(normalizedPoints[i + 1].x) * rect.width,
+                    rect.yMin + Mathf.Clamp01(normalizedPoints[i + 1].y) * rect.height
+                );
+
+                Vector2 dir = p1 - p0;
+                float len = dir.magnitude;
+                if (len < 0.001f) continue;
+
+                Vector2 normal = new Vector2(-dir.y / len, dir.x / len) * halfT;
+
+                int baseIndex = vh.currentVertCount;
+                UIVertex v = UIVertex.simpleVert;
+                v.color = lineColor;
+
+                v.position = p0 - normal;
+                vh.AddVert(v);
+
+                v.position = p0 + normal;
+                vh.AddVert(v);
+
+                v.position = p1 + normal;
+                vh.AddVert(v);
+
+                v.position = p1 - normal;
+                vh.AddVert(v);
+
+                vh.AddTriangle(baseIndex, baseIndex + 1, baseIndex + 2);
+                vh.AddTriangle(baseIndex, baseIndex + 2, baseIndex + 3);
+            }
         }
     }
 
@@ -137,6 +205,14 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
 
     private Image[] panelRowBackgrounds;
     private int lastSelectedPanelIndex = -1;
+
+    private PowerCurveGraphic powerCurveGraphic;
+    private Text graphTitleText;
+    private Text graphPeakLabel;
+    private Text graphStartHourLabel;
+    private Text graphSunsetLabel;
+    private Text graphSummaryLabel;
+    private RectTransform nowMarkerRect;
 
     private float lastLat, lastLng, lastHour, lastTilt, lastOppTilt, lastAzimuth, lastSlopeLen, lastRidgeY;
     private float lastArea, lastEff, lastPr, lastAlbedo, lastTrans;
@@ -300,10 +376,15 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         return ridgePoint + horizDir * horizontalStep + Vector3.up * verticalStep;
     }
 
+    private static Font ResolveUIFont()
+    {
+        Font builtin = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        if (builtin != null) return builtin;
+        return Font.CreateDynamicFontFromOSFont("Arial", 14);
+    }
+
     private void BuildDefaultUI()
     {
-        if (readoutText != null && roofAreaInputField != null) return;
-
         if (FindAnyObjectByType<EventSystem>() == null)
         {
             GameObject eventSystemObj = new GameObject("EventSystem");
@@ -323,144 +404,505 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             }
         }
 
-        Font uiFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+        Font uiFont = ResolveUIFont();
 
-        GameObject canvasObj = new GameObject("SolarUI_Canvas");
-        Canvas canvas = canvasObj.AddComponent<Canvas>();
-        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-        canvasObj.AddComponent<CanvasScaler>();
-        canvasObj.AddComponent<GraphicRaycaster>();
-
-        GameObject panelObj = new GameObject("SolarPanel");
-        panelObj.transform.SetParent(canvasObj.transform, false);
-        Image panelBg = panelObj.AddComponent<Image>();
-        panelBg.color = new Color(0.08f, 0.10f, 0.14f, 0.88f);
-
-        RectTransform panelRect = panelObj.GetComponent<RectTransform>();
-        panelRect.anchorMin = new Vector2(0f, 1f);
-        panelRect.anchorMax = new Vector2(0f, 1f);
-        panelRect.pivot = new Vector2(0f, 1f);
-        panelRect.anchoredPosition = new Vector2(16f, -16f);
-        panelRect.sizeDelta = new Vector2(430f, 545f);
-
-        GameObject labelObj = new GameObject("AreaLabel");
-        labelObj.transform.SetParent(panelObj.transform, false);
-        Text areaLabel = labelObj.AddComponent<Text>();
-        areaLabel.font = uiFont;
-        areaLabel.fontSize = 14;
-        areaLabel.color = Color.white;
-        areaLabel.text = "Roof Area (m²):";
-        RectTransform labelRect = labelObj.GetComponent<RectTransform>();
-        labelRect.anchorMin = new Vector2(0f, 1f);
-        labelRect.anchorMax = new Vector2(0f, 1f);
-        labelRect.pivot = new Vector2(0f, 1f);
-        labelRect.anchoredPosition = new Vector2(14f, -14f);
-        labelRect.sizeDelta = new Vector2(120f, 26f);
-
-        GameObject inputObj = new GameObject("RoofAreaInput");
-        inputObj.transform.SetParent(panelObj.transform, false);
-        Image inputBg = inputObj.AddComponent<Image>();
-        inputBg.color = Color.white;
-        RectTransform inputRect = inputObj.GetComponent<RectTransform>();
-        inputRect.anchorMin = new Vector2(0f, 1f);
-        inputRect.anchorMax = new Vector2(0f, 1f);
-        inputRect.pivot = new Vector2(0f, 1f);
-        inputRect.anchoredPosition = new Vector2(138f, -14f);
-        inputRect.sizeDelta = new Vector2(110f, 26f);
-
-        GameObject inputTextObj = new GameObject("Text");
-        inputTextObj.transform.SetParent(inputObj.transform, false);
-        Text inputTextComp = inputTextObj.AddComponent<Text>();
-        inputTextComp.font = uiFont;
-        inputTextComp.fontSize = 14;
-        inputTextComp.color = Color.black;
-        inputTextComp.supportRichText = false;
-        RectTransform inputTextRect = inputTextObj.GetComponent<RectTransform>();
-        inputTextRect.anchorMin = Vector2.zero;
-        inputTextRect.anchorMax = Vector2.one;
-        inputTextRect.offsetMin = new Vector2(6f, 2f);
-        inputTextRect.offsetMax = new Vector2(-6f, -2f);
-
-        roofAreaInputField = inputObj.AddComponent<InputField>();
-        roofAreaInputField.textComponent = inputTextComp;
-        roofAreaInputField.contentType = InputField.ContentType.DecimalNumber;
-        roofAreaInputField.text = roofAreaSquareMeters.ToString("0.##");
-        roofAreaInputField.onEndEdit.AddListener(OnRoofAreaInputChanged);
-
-        GameObject tableHeaderObj = new GameObject("PanelTableHeader");
-        tableHeaderObj.transform.SetParent(panelObj.transform, false);
-        Text headerText = tableHeaderObj.AddComponent<Text>();
-        headerText.font = uiFont;
-        headerText.fontSize = 13;
-        headerText.fontStyle = FontStyle.Bold;
-        headerText.color = new Color(0.75f, 0.88f, 1f);
-        headerText.text = "Select Solar Panel (Top 5 in Nigeria)   |   Efficiency";
-        RectTransform headerRect = tableHeaderObj.GetComponent<RectTransform>();
-        headerRect.anchorMin = new Vector2(0f, 1f);
-        headerRect.anchorMax = new Vector2(0f, 1f);
-        headerRect.pivot = new Vector2(0f, 1f);
-        headerRect.anchoredPosition = new Vector2(14f, -48f);
-        headerRect.sizeDelta = new Vector2(402f, 22f);
-
-        int count = nigerianTopPanels != null ? nigerianTopPanels.Length : 0;
-        panelRowBackgrounds = new Image[count];
-        float rowStartY = -72f;
-        float rowHeight = 28f;
-        float rowSpacing = 31f;
-
-        for (int i = 0; i < count; i++)
+        GameObject canvasObj = GameObject.Find("SolarUI_Canvas");
+        if (canvasObj == null)
         {
-            int capturedIndex = i;
-            SolarPanelPreset preset = nigerianTopPanels[i];
-
-            GameObject rowObj = new GameObject($"PanelRow_{i}");
-            rowObj.transform.SetParent(panelObj.transform, false);
-            Image rowBg = rowObj.AddComponent<Image>();
-            panelRowBackgrounds[i] = rowBg;
-
-            Button rowBtn = rowObj.AddComponent<Button>();
-            rowBtn.targetGraphic = rowBg;
-            rowBtn.onClick.AddListener(() => SelectPanelPreset(capturedIndex));
-
-            RectTransform rowRect = rowObj.GetComponent<RectTransform>();
-            rowRect.anchorMin = new Vector2(0f, 1f);
-            rowRect.anchorMax = new Vector2(0f, 1f);
-            rowRect.pivot = new Vector2(0f, 1f);
-            rowRect.anchoredPosition = new Vector2(14f, rowStartY - i * rowSpacing);
-            rowRect.sizeDelta = new Vector2(402f, rowHeight);
-
-            GameObject rowTextObj = new GameObject("RowText");
-            rowTextObj.transform.SetParent(rowObj.transform, false);
-            Text rowText = rowTextObj.AddComponent<Text>();
-            rowText.font = uiFont;
-            rowText.fontSize = 12;
-            rowText.alignment = TextAnchor.MiddleLeft;
-            rowText.color = Color.white;
-            rowText.text = $"  {preset.brandAndModel}   —   {preset.notes}";
-
-            RectTransform rowTextRect = rowTextObj.GetComponent<RectTransform>();
-            rowTextRect.anchorMin = Vector2.zero;
-            rowTextRect.anchorMax = Vector2.one;
-            rowTextRect.offsetMin = new Vector2(6f, 0f);
-            rowTextRect.offsetMax = new Vector2(-6f, 0f);
+            canvasObj = new GameObject("SolarUI_Canvas");
+            Canvas canvas = canvasObj.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            CanvasScaler scaler = canvasObj.AddComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.matchWidthOrHeight = 0.5f;
+            canvasObj.AddComponent<GraphicRaycaster>();
         }
 
-        UpdatePanelTableHighlight();
+        if (readoutText == null || roofAreaInputField == null)
+        {
+            GameObject panelObj = new GameObject("SolarPanel");
+            panelObj.transform.SetParent(canvasObj.transform, false);
+            Image panelBg = panelObj.AddComponent<Image>();
+            panelBg.color = new Color(0.08f, 0.10f, 0.14f, 0.88f);
 
-        float readoutTopY = rowStartY - count * rowSpacing - 8f;
-        GameObject textObj = new GameObject("ReadoutText");
-        textObj.transform.SetParent(panelObj.transform, false);
-        readoutText = textObj.AddComponent<Text>();
-        readoutText.font = uiFont;
-        readoutText.fontSize = 13;
-        readoutText.lineSpacing = 1.2f;
-        readoutText.color = new Color(0.92f, 0.96f, 1f);
-        RectTransform textRect = textObj.GetComponent<RectTransform>();
-        textRect.anchorMin = new Vector2(0f, 1f);
-        textRect.anchorMax = new Vector2(0f, 1f);
-        textRect.pivot = new Vector2(0f, 1f);
-        textRect.anchoredPosition = new Vector2(14f, readoutTopY);
-        textRect.sizeDelta = new Vector2(402f, 300f);
+            RectTransform panelRect = panelObj.GetComponent<RectTransform>();
+            panelRect.anchorMin = new Vector2(0f, 1f);
+            panelRect.anchorMax = new Vector2(0f, 1f);
+            panelRect.pivot = new Vector2(0f, 1f);
+            panelRect.anchoredPosition = new Vector2(16f, -16f);
+            panelRect.sizeDelta = new Vector2(430f, 545f);
+
+            GameObject labelObj = new GameObject("AreaLabel");
+            labelObj.transform.SetParent(panelObj.transform, false);
+            Text areaLabel = labelObj.AddComponent<Text>();
+            areaLabel.font = uiFont;
+            areaLabel.fontSize = 14;
+            areaLabel.color = Color.white;
+            areaLabel.text = "Roof Area (m²):";
+            RectTransform labelRect = labelObj.GetComponent<RectTransform>();
+            labelRect.anchorMin = new Vector2(0f, 1f);
+            labelRect.anchorMax = new Vector2(0f, 1f);
+            labelRect.pivot = new Vector2(0f, 1f);
+            labelRect.anchoredPosition = new Vector2(14f, -14f);
+            labelRect.sizeDelta = new Vector2(120f, 26f);
+
+            GameObject inputObj = new GameObject("RoofAreaInput");
+            inputObj.transform.SetParent(panelObj.transform, false);
+            Image inputBg = inputObj.AddComponent<Image>();
+            inputBg.color = Color.white;
+            RectTransform inputRect = inputObj.GetComponent<RectTransform>();
+            inputRect.anchorMin = new Vector2(0f, 1f);
+            inputRect.anchorMax = new Vector2(0f, 1f);
+            inputRect.pivot = new Vector2(0f, 1f);
+            inputRect.anchoredPosition = new Vector2(138f, -14f);
+            inputRect.sizeDelta = new Vector2(110f, 26f);
+
+            GameObject inputTextObj = new GameObject("Text");
+            inputTextObj.transform.SetParent(inputObj.transform, false);
+            Text inputTextComp = inputTextObj.AddComponent<Text>();
+            inputTextComp.font = uiFont;
+            inputTextComp.fontSize = 14;
+            inputTextComp.color = Color.black;
+            inputTextComp.supportRichText = false;
+            RectTransform inputTextRect = inputTextObj.GetComponent<RectTransform>();
+            inputTextRect.anchorMin = Vector2.zero;
+            inputTextRect.anchorMax = Vector2.one;
+            inputTextRect.offsetMin = new Vector2(6f, 2f);
+            inputTextRect.offsetMax = new Vector2(-6f, -2f);
+
+            roofAreaInputField = inputObj.AddComponent<InputField>();
+            roofAreaInputField.textComponent = inputTextComp;
+            roofAreaInputField.contentType = InputField.ContentType.DecimalNumber;
+            roofAreaInputField.text = roofAreaSquareMeters.ToString("0.##");
+            roofAreaInputField.onEndEdit.AddListener(OnRoofAreaInputChanged);
+
+            GameObject tableHeaderObj = new GameObject("PanelTableHeader");
+            tableHeaderObj.transform.SetParent(panelObj.transform, false);
+            Text headerText = tableHeaderObj.AddComponent<Text>();
+            headerText.font = uiFont;
+            headerText.fontSize = 13;
+            headerText.fontStyle = FontStyle.Bold;
+            headerText.color = new Color(0.75f, 0.88f, 1f);
+            headerText.text = "Select Solar Panel (Top 5 in Nigeria)   |   Efficiency";
+            RectTransform headerRect = tableHeaderObj.GetComponent<RectTransform>();
+            headerRect.anchorMin = new Vector2(0f, 1f);
+            headerRect.anchorMax = new Vector2(0f, 1f);
+            headerRect.pivot = new Vector2(0f, 1f);
+            headerRect.anchoredPosition = new Vector2(14f, -48f);
+            headerRect.sizeDelta = new Vector2(402f, 22f);
+
+            int count = nigerianTopPanels != null ? nigerianTopPanels.Length : 0;
+            panelRowBackgrounds = new Image[count];
+            float rowStartY = -72f;
+            float rowHeight = 28f;
+            float rowSpacing = 31f;
+
+            for (int i = 0; i < count; i++)
+            {
+                int capturedIndex = i;
+                SolarPanelPreset preset = nigerianTopPanels[i];
+
+                GameObject rowObj = new GameObject($"PanelRow_{i}");
+                rowObj.transform.SetParent(panelObj.transform, false);
+                Image rowBg = rowObj.AddComponent<Image>();
+                panelRowBackgrounds[i] = rowBg;
+
+                Button rowBtn = rowObj.AddComponent<Button>();
+                rowBtn.targetGraphic = rowBg;
+                rowBtn.onClick.AddListener(() => SelectPanelPreset(capturedIndex));
+
+                RectTransform rowRect = rowObj.GetComponent<RectTransform>();
+                rowRect.anchorMin = new Vector2(0f, 1f);
+                rowRect.anchorMax = new Vector2(0f, 1f);
+                rowRect.pivot = new Vector2(0f, 1f);
+                rowRect.anchoredPosition = new Vector2(14f, rowStartY - i * rowSpacing);
+                rowRect.sizeDelta = new Vector2(402f, rowHeight);
+
+                GameObject rowTextObj = new GameObject("RowText");
+                rowTextObj.transform.SetParent(rowObj.transform, false);
+                Text rowText = rowTextObj.AddComponent<Text>();
+                rowText.font = uiFont;
+                rowText.fontSize = 12;
+                rowText.alignment = TextAnchor.MiddleLeft;
+                rowText.color = Color.white;
+                rowText.text = $"  {preset.brandAndModel}   —   {preset.notes}";
+
+                RectTransform rowTextRect = rowTextObj.GetComponent<RectTransform>();
+                rowTextRect.anchorMin = Vector2.zero;
+                rowTextRect.anchorMax = Vector2.one;
+                rowTextRect.offsetMin = new Vector2(6f, 0f);
+                rowTextRect.offsetMax = new Vector2(-6f, 0f);
+            }
+
+            UpdatePanelTableHighlight();
+
+            float readoutTopY = rowStartY - count * rowSpacing - 8f;
+            GameObject textObj = new GameObject("ReadoutText");
+            textObj.transform.SetParent(panelObj.transform, false);
+            readoutText = textObj.AddComponent<Text>();
+            readoutText.font = uiFont;
+            readoutText.fontSize = 13;
+            readoutText.lineSpacing = 1.2f;
+            readoutText.color = new Color(0.92f, 0.96f, 1f);
+            RectTransform textRect = textObj.GetComponent<RectTransform>();
+            textRect.anchorMin = new Vector2(0f, 1f);
+            textRect.anchorMax = new Vector2(0f, 1f);
+            textRect.pivot = new Vector2(0f, 1f);
+            textRect.anchoredPosition = new Vector2(14f, readoutTopY);
+            textRect.sizeDelta = new Vector2(402f, 300f);
+        }
+
+        BuildRightSidePowerGraph(canvasObj.transform, uiFont);
+    }
+
+    private void BuildRightSidePowerGraph(Transform canvasTransform, Font uiFont)
+    {
+        if (powerCurveGraphic != null) return;
+
+        GameObject cardObj = new GameObject("RightPowerGraphCard", typeof(RectTransform));
+        cardObj.transform.SetParent(canvasTransform, false);
+        Image cardBg = cardObj.AddComponent<Image>();
+        cardBg.color = new Color(0.08f, 0.10f, 0.14f, 0.90f);
+
+        RectTransform cardRect = cardObj.GetComponent<RectTransform>();
+        cardRect.anchorMin = new Vector2(1f, 1f);
+        cardRect.anchorMax = new Vector2(1f, 1f);
+        cardRect.pivot = new Vector2(1f, 1f);
+        cardRect.anchoredPosition = new Vector2(-16f, -16f);
+        cardRect.sizeDelta = new Vector2(430f, 290f);
+
+        GameObject titleObj = new GameObject("GraphTitle", typeof(RectTransform));
+        titleObj.transform.SetParent(cardObj.transform, false);
+        graphTitleText = titleObj.AddComponent<Text>();
+        graphTitleText.font = uiFont;
+        graphTitleText.fontSize = 13;
+        graphTitleText.fontStyle = FontStyle.Bold;
+        graphTitleText.color = new Color(0.75f, 0.88f, 1f);
+        graphTitleText.text = "Total Roof Power Until Sunset (kW)";
+        RectTransform titleRect = titleObj.GetComponent<RectTransform>();
+        titleRect.anchorMin = new Vector2(0f, 1f);
+        titleRect.anchorMax = new Vector2(1f, 1f);
+        titleRect.pivot = new Vector2(0f, 1f);
+        titleRect.anchoredPosition = new Vector2(14f, -12f);
+        titleRect.sizeDelta = new Vector2(-28f, 22f);
+
+        GameObject peakObj = new GameObject("PeakLabel", typeof(RectTransform));
+        peakObj.transform.SetParent(cardObj.transform, false);
+        graphPeakLabel = peakObj.AddComponent<Text>();
+        graphPeakLabel.font = uiFont;
+        graphPeakLabel.fontSize = 11;
+        graphPeakLabel.alignment = TextAnchor.UpperRight;
+        graphPeakLabel.color = new Color(0.85f, 0.92f, 1f);
+        graphPeakLabel.text = "0.00 kW";
+        RectTransform peakRect = peakObj.GetComponent<RectTransform>();
+        peakRect.anchorMin = new Vector2(0f, 1f);
+        peakRect.anchorMax = new Vector2(0f, 1f);
+        peakRect.pivot = new Vector2(0f, 1f);
+        peakRect.anchoredPosition = new Vector2(10f, -38f);
+        peakRect.sizeDelta = new Vector2(56f, 20f);
+
+        GameObject plotBgObj = new GameObject("PlotArea", typeof(RectTransform));
+        plotBgObj.transform.SetParent(cardObj.transform, false);
+        Image plotBg = plotBgObj.AddComponent<Image>();
+        plotBg.color = new Color(0.04f, 0.06f, 0.09f, 0.95f);
+
+        RectTransform plotRect = plotBgObj.GetComponent<RectTransform>();
+        plotRect.anchorMin = new Vector2(0f, 0f);
+        plotRect.anchorMax = new Vector2(1f, 1f);
+        plotRect.offsetMin = new Vector2(70f, 54f);
+        plotRect.offsetMax = new Vector2(-16f, -40f);
+
+        GameObject curveObj = new GameObject("PowerCurve", typeof(RectTransform));
+        curveObj.transform.SetParent(plotBgObj.transform, false);
+        powerCurveGraphic = curveObj.AddComponent<PowerCurveGraphic>();
+        RectTransform curveRect = curveObj.GetComponent<RectTransform>();
+        curveRect.anchorMin = Vector2.zero;
+        curveRect.anchorMax = Vector2.one;
+        curveRect.offsetMin = Vector2.zero;
+        curveRect.offsetMax = Vector2.zero;
+
+        GameObject markerObj = new GameObject("StartHourMarker", typeof(RectTransform));
+        markerObj.transform.SetParent(plotBgObj.transform, false);
+        Image markerImg = markerObj.AddComponent<Image>();
+        markerImg.color = new Color(1f, 0.78f, 0.2f, 0.9f);
+        nowMarkerRect = markerObj.GetComponent<RectTransform>();
+        nowMarkerRect.anchorMin = new Vector2(0f, 0f);
+        nowMarkerRect.anchorMax = new Vector2(0f, 1f);
+        nowMarkerRect.pivot = new Vector2(0.5f, 0.5f);
+        nowMarkerRect.sizeDelta = new Vector2(2f, 0f);
+
+        GameObject startLblObj = new GameObject("StartHourLabel", typeof(RectTransform));
+        startLblObj.transform.SetParent(cardObj.transform, false);
+        graphStartHourLabel = startLblObj.AddComponent<Text>();
+        startLblObj.GetComponent<Text>().font = uiFont;
+        graphStartHourLabel.fontSize = 11;
+        graphStartHourLabel.color = new Color(0.85f, 0.92f, 1f);
+        RectTransform startRect = startLblObj.GetComponent<RectTransform>();
+        startRect.anchorMin = new Vector2(0f, 0f);
+        startRect.anchorMax = new Vector2(0f, 0f);
+        startRect.pivot = new Vector2(0f, 0f);
+        startRect.anchoredPosition = new Vector2(70f, 30f);
+        startRect.sizeDelta = new Vector2(120f, 18f);
+
+        GameObject sunsetLblObj = new GameObject("SunsetLabel", typeof(RectTransform));
+        sunsetLblObj.transform.SetParent(cardObj.transform, false);
+        graphSunsetLabel = sunsetLblObj.AddComponent<Text>();
+        graphSunsetLabel.font = uiFont;
+        graphSunsetLabel.fontSize = 11;
+        graphSunsetLabel.alignment = TextAnchor.UpperRight;
+        graphSunsetLabel.color = new Color(0.85f, 0.92f, 1f);
+        RectTransform sunsetRect = sunsetLblObj.GetComponent<RectTransform>();
+        sunsetRect.anchorMin = new Vector2(1f, 0f);
+        sunsetRect.anchorMax = new Vector2(1f, 0f);
+        sunsetRect.pivot = new Vector2(1f, 0f);
+        sunsetRect.anchoredPosition = new Vector2(-16f, 30f);
+        sunsetRect.sizeDelta = new Vector2(140f, 18f);
+
+        GameObject summaryObj = new GameObject("GraphSummary", typeof(RectTransform));
+        summaryObj.transform.SetParent(cardObj.transform, false);
+        graphSummaryLabel = summaryObj.AddComponent<Text>();
+        graphSummaryLabel.font = uiFont;
+        graphSummaryLabel.fontSize = 12;
+        graphSummaryLabel.color = Color.white;
+        RectTransform sumRect = summaryObj.GetComponent<RectTransform>();
+        sumRect.anchorMin = new Vector2(0f, 0f);
+        sumRect.anchorMax = new Vector2(1f, 0f);
+        sumRect.pivot = new Vector2(0f, 0f);
+        sumRect.anchoredPosition = new Vector2(14f, 8f);
+        sumRect.sizeDelta = new Vector2(-28f, 20f);
+    }
+
+    private void RefreshPowerGraph()
+    {
+        if (powerCurveGraphic == null) return;
+
+        float startHour = Mathf.Clamp(hourOfDay, 0f, 24f);
+        float sunsetHour = FindSunsetHourAfter(startHour);
+
+        const int sampleCount = 48;
+        List<Vector2> rawSamples = new List<Vector2>(sampleCount + 1);
+        float maxKw = 0.01f;
+        float energyKwh = 0f;
+
+        float span = Mathf.Max(0.01f, sunsetHour - startHour);
+        float dt = span / sampleCount;
+
+        for (int i = 0; i <= sampleCount; i++)
+        {
+            float t = (float)i / sampleCount;
+            float sampleHour = startHour + span * t;
+            EvaluateSolarAtHour(
+                sampleHour,
+                out float altDeg,
+                out _,
+                out _,
+                out _,
+                out float priKw,
+                out float oppKw
+            );
+
+            float totalKw = altDeg > 0f ? Mathf.Max(0f, priKw + oppKw) : 0f;
+            rawSamples.Add(new Vector2(t, totalKw));
+
+            if (totalKw > maxKw)
+            {
+                maxKw = totalKw;
+            }
+
+            if (i < sampleCount)
+            {
+                energyKwh += totalKw * dt;
+            }
+        }
+
+        List<Vector2> normalized = new List<Vector2>(rawSamples.Count);
+        for (int i = 0; i < rawSamples.Count; i++)
+        {
+            normalized.Add(new Vector2(rawSamples[i].x, Mathf.Clamp01(rawSamples[i].y / maxKw)));
+        }
+
+        powerCurveGraphic.SetPoints(normalized, new Color(0.25f, 0.85f, 1f, 1f), 3f);
+
+        if (nowMarkerRect != null)
+        {
+            nowMarkerRect.anchorMin = new Vector2(0f, 0f);
+            nowMarkerRect.anchorMax = new Vector2(0f, 1f);
+            nowMarkerRect.anchoredPosition = Vector2.zero;
+        }
+
+        if (graphPeakLabel != null)
+            graphPeakLabel.text = $"{maxKw:F2} kW";
+
+        if (graphStartHourLabel != null)
+            graphStartHourLabel.text = $"Start: {FormatHour(startHour)}";
+
+        if (graphSunsetLabel != null)
+            graphSunsetLabel.text = sunsetHour < 23.99f ? $"Sunset: {FormatHour(sunsetHour)}" : "Sunset: >24:00";
+
+        if (graphSummaryLabel != null)
+            graphSummaryLabel.text = $"Est. Energy ({FormatHour(startHour)}–{FormatHour(sunsetHour)}): {energyKwh:F2} kWh";
+    }
+
+    private float FindSunsetHourAfter(float fromHour)
+    {
+        const float step = 0.25f;
+        float prevHour = fromHour;
+        EvaluateSolarAtHour(prevHour, out float prevAlt, out _, out _, out _, out _, out _);
+
+        if (prevAlt <= 0f)
+        {
+            return fromHour;
+        }
+
+        for (float h = fromHour + step; h <= 24f; h += step)
+        {
+            EvaluateSolarAtHour(h, out float alt, out _, out _, out _, out _, out _);
+            if (alt <= 0f)
+            {
+                float frac = prevAlt / Mathf.Max(0.0001f, prevAlt - alt);
+                return Mathf.Clamp(prevHour + step * Mathf.Clamp01(frac), fromHour, 24f);
+            }
+            prevHour = h;
+            prevAlt = alt;
+        }
+
+        return 24f;
+    }
+
+    private void EvaluateSolarAtHour(
+        float evalHour,
+        out float outSunAltitudeDeg,
+        out float outSunAzimuthDeg,
+        out float outPrimaryIrradiance,
+        out float outOppositeIrradiance,
+        out float outPrimaryKw,
+        out float outOppositeKw)
+    {
+        double dayAngleRad = (2.0 * Math.PI / 365.25) * (dayOfYear - 1 + evalHour / 24.0);
+
+        double distanceCorrection = 1.000110
+            + 0.034221 * Math.Cos(dayAngleRad)
+            + 0.001280 * Math.Sin(dayAngleRad)
+            + 0.000719 * Math.Cos(2.0 * dayAngleRad)
+            + 0.000077 * Math.Sin(2.0 * dayAngleRad);
+
+        double solarConstantCorrected = SolarConstantWm2 * distanceCorrection;
+
+        float time = Mathf.Deg2Rad * (360f / 365.25f) * (90f - dayOfYear + evalHour / 24f);
+
+        float declination = 0.396372f
+            - 22.91327f * Mathf.Sin(time)
+            + 4.02543f * Mathf.Sin(time)
+            - 0.387205f * Mathf.Cos(2f * time)
+            + 0.051967f * Mathf.Sin(2f * time)
+            - 0.154527f * Mathf.Cos(3f * time)
+            + 0.084798f * Mathf.Sin(3f * time);
+
+        float timeCorrection = 0.004297f
+            + 0.107029f * Mathf.Cos(time)
+            - 1.837877f * Mathf.Sin(time)
+            - 0.837378f * Mathf.Cos(2f * time)
+            - 2.340475f * Mathf.Sin(2f * time);
+
+        float solarHourAngle = (evalHour - 12f) * 15f + longitude + timeCorrection;
+        if (solarHourAngle > 180f) solarHourAngle -= 360f;
+        if (solarHourAngle < -180f) solarHourAngle += 360f;
+
+        float latRad = Mathf.Deg2Rad * latitude;
+        float decRad = Mathf.Deg2Rad * declination;
+        float shaRad = Mathf.Deg2Rad * solarHourAngle;
+
+        float cosZenith = Mathf.Sin(latRad) * Mathf.Sin(decRad) +
+                          Mathf.Cos(latRad) * Mathf.Cos(decRad) * Mathf.Cos(shaRad);
+        cosZenith = Mathf.Clamp(cosZenith, -1f, 1f);
+
+        float zenithRad = Mathf.Acos(cosZenith);
+        float zenithDeg = Mathf.Rad2Deg * zenithRad;
+        outSunAltitudeDeg = 90f - zenithDeg;
+
+        float sinZenith = Mathf.Sin(zenithRad);
+        float cosAzimuth = sinZenith > 0.0001f
+            ? (Mathf.Sin(decRad) - Mathf.Sin(latRad) * cosZenith) / (Mathf.Cos(latRad) * sinZenith)
+            : 0f;
+        cosAzimuth = Mathf.Clamp(cosAzimuth, -1f, 1f);
+
+        outSunAzimuthDeg = Mathf.Rad2Deg * Mathf.Acos(cosAzimuth);
+        if (solarHourAngle > 0f)
+        {
+            outSunAzimuthDeg = 360f - outSunAzimuthDeg;
+        }
+
+        float altRad = Mathf.Deg2Rad * outSunAltitudeDeg;
+        float sunAzRad = Mathf.Deg2Rad * outSunAzimuthDeg;
+        Vector3 sunDir = new Vector3(
+            Mathf.Cos(altRad) * Mathf.Sin(sunAzRad),
+            Mathf.Sin(altRad),
+            Mathf.Cos(altRad) * Mathf.Cos(sunAzRad)
+        ).normalized;
+
+        float tiltRad = Mathf.Deg2Rad * roofTilt;
+        float roofAzRad = Mathf.Deg2Rad * roofAzimuth;
+        Vector3 roofNormal = new Vector3(
+            Mathf.Sin(tiltRad) * Mathf.Sin(roofAzRad),
+            Mathf.Cos(tiltRad),
+            Mathf.Sin(tiltRad) * Mathf.Cos(roofAzRad)
+        ).normalized;
+
+        float oppAzimuth = (roofAzimuth + 180f) % 360f;
+        float oppTiltRad = Mathf.Deg2Rad * oppositeRoofTilt;
+        float oppAzRad = Mathf.Deg2Rad * oppAzimuth;
+        Vector3 oppositeNormal = new Vector3(
+            Mathf.Sin(oppTiltRad) * Mathf.Sin(oppAzRad),
+            Mathf.Cos(oppTiltRad),
+            Mathf.Sin(oppTiltRad) * Mathf.Cos(oppAzRad)
+        ).normalized;
+
+        float dotSunRoof = Vector3.Dot(sunDir, roofNormal);
+        float dotSunOpposite = Vector3.Dot(sunDir, oppositeNormal);
+
+        double diffuseViewFactorPrimary = (1.0 + Math.Cos(tiltRad)) * 0.5;
+        double groundViewFactorPrimary = (1.0 - Math.Cos(tiltRad)) * 0.5;
+        double diffuseViewFactorOpposite = (1.0 + Math.Cos(oppTiltRad)) * 0.5;
+        double groundViewFactorOpposite = (1.0 - Math.Cos(oppTiltRad)) * 0.5;
+
+        if (outSunAltitudeDeg <= 0f)
+        {
+            outPrimaryIrradiance = 0f;
+            outOppositeIrradiance = 0f;
+        }
+        else
+        {
+            double gExtHorizontal = solarConstantCorrected * Math.Max(0.0, Math.Cos(zenithRad));
+            double airMass = 1.0 / (Math.Cos(zenithRad) + 0.50572 * Math.Pow(96.07995 - zenithDeg, -1.6364));
+            airMass = Math.Max(1.0, Math.Min(airMass, 40.0));
+
+            double tau = Math.Clamp(atmosphericTransmittance, 0.1f, 0.95f);
+            double directNormalIrradiance = solarConstantCorrected * Math.Pow(tau, airMass);
+            double directHorizontal = directNormalIrradiance * Math.Cos(zenithRad);
+
+            double diffuseHorizontal = (0.271 - 0.294 * tau) * gExtHorizontal;
+            diffuseHorizontal = Math.Max(0.0, diffuseHorizontal);
+            double globalHorizontal = directHorizontal + diffuseHorizontal;
+
+            double cosIncidencePrimary = Math.Max(0.0, dotSunRoof);
+            outPrimaryIrradiance = (float)(
+                directNormalIrradiance * cosIncidencePrimary +
+                diffuseHorizontal * diffuseViewFactorPrimary +
+                globalHorizontal * groundAlbedo * groundViewFactorPrimary
+            );
+
+            double cosIncidenceOpposite = Math.Max(0.0, dotSunOpposite);
+            outOppositeIrradiance = (float)(
+                directNormalIrradiance * cosIncidenceOpposite +
+                diffuseHorizontal * diffuseViewFactorOpposite +
+                globalHorizontal * groundAlbedo * groundViewFactorOpposite
+            );
+        }
+
+        double systemFactor = roofAreaSquareMeters * panelEfficiency * performanceRatio;
+        outPrimaryKw = (float)(outPrimaryIrradiance * systemFactor) / 1000f;
+        outOppositeKw = (float)(outOppositeIrradiance * systemFactor) / 1000f;
     }
 
     private void OnRoofAreaInputChanged(string rawText)
@@ -500,6 +942,8 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
                 $"Incidence: {oppositeAngleOfIncidenceDeg:F1}°  |  Irradiance: {oppositeIrradianceWm2:F1} W/m²\n" +
                 $"Power ({roofAreaSquareMeters:F1} m²): {oppositePowerWatts:F0} W ({oppositePowerKilowatts:F2} kW)";
         }
+
+        RefreshPowerGraph();
     }
 
     private static string FormatHour(float hour)

@@ -215,6 +215,35 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
     private Text graphSummaryLabel;
     private RectTransform nowMarkerRect;
 
+    private Slider latSlider;
+    private Slider lngSlider;
+    private Slider daySlider;
+    private Slider hourSlider;
+    private Slider azimuthSlider;
+    private Slider tiltSlider;
+    private Slider oppTiltSlider;
+    private Slider ridgeHeightSlider;
+    private Slider slopeLengthSlider;
+    private Slider effSlider;
+    private Slider prSlider;
+    private Slider albedoSlider;
+    private Slider transSlider;
+
+    private Text latVal;
+    private Text lngVal;
+    private Text dayVal;
+    private Text hourVal;
+    private Text azimuthVal;
+    private Text tiltVal;
+    private Text oppTiltVal;
+    private Text ridgeHeightVal;
+    private Text slopeLengthVal;
+    private Text effVal;
+    private Text prVal;
+    private Text albedoVal;
+    private Text transVal;
+    private bool isSyncingSliders;
+
     private float lastLat, lastLng, lastHour, lastTilt, lastOppTilt, lastAzimuth, lastSlopeLen, lastRidgeY;
     private float lastArea, lastEff, lastPr, lastAlbedo, lastTrans;
     private int lastDay;
@@ -325,6 +354,7 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         lastSelectedPanelIndex = selectedPanelIndex;
         panelEfficiency = nigerianTopPanels[selectedPanelIndex].efficiency;
         UpdatePanelTableHighlight();
+        SyncSlidersFromFields();
 
         if (recalculate)
         {
@@ -424,9 +454,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
 
         if (readoutText == null || roofAreaInputField == null)
         {
-            GameObject panelObj = new GameObject("SolarPanel");
+            GameObject panelObj = new GameObject("SolarPanel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             panelObj.transform.SetParent(canvasObj.transform, false);
-            Image panelBg = panelObj.AddComponent<Image>();
+            Image panelBg = panelObj.GetComponent<Image>();
             panelBg.color = new Color(0.08f, 0.10f, 0.14f, 0.88f);
 
             RectTransform panelRect = panelObj.GetComponent<RectTransform>();
@@ -436,9 +466,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             panelRect.anchoredPosition = new Vector2(16f, -16f);
             panelRect.sizeDelta = new Vector2(430f, 545f);
 
-            GameObject labelObj = new GameObject("AreaLabel");
+            GameObject labelObj = new GameObject("AreaLabel", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
             labelObj.transform.SetParent(panelObj.transform, false);
-            Text areaLabel = labelObj.AddComponent<Text>();
+            Text areaLabel = labelObj.GetComponent<Text>();
             areaLabel.font = uiFont;
             areaLabel.fontSize = 14;
             areaLabel.color = Color.white;
@@ -450,9 +480,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             labelRect.anchoredPosition = new Vector2(14f, -14f);
             labelRect.sizeDelta = new Vector2(120f, 26f);
 
-            GameObject inputObj = new GameObject("RoofAreaInput");
+            GameObject inputObj = new GameObject("RoofAreaInput", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
             inputObj.transform.SetParent(panelObj.transform, false);
-            Image inputBg = inputObj.AddComponent<Image>();
+            Image inputBg = inputObj.GetComponent<Image>();
             inputBg.color = Color.white;
             RectTransform inputRect = inputObj.GetComponent<RectTransform>();
             inputRect.anchorMin = new Vector2(0f, 1f);
@@ -461,9 +491,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             inputRect.anchoredPosition = new Vector2(138f, -14f);
             inputRect.sizeDelta = new Vector2(110f, 26f);
 
-            GameObject inputTextObj = new GameObject("Text");
+            GameObject inputTextObj = new GameObject("Text", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
             inputTextObj.transform.SetParent(inputObj.transform, false);
-            Text inputTextComp = inputTextObj.AddComponent<Text>();
+            Text inputTextComp = inputTextObj.GetComponent<Text>();
             inputTextComp.font = uiFont;
             inputTextComp.fontSize = 14;
             inputTextComp.color = Color.black;
@@ -480,9 +510,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             roofAreaInputField.text = roofAreaSquareMeters.ToString("0.##");
             roofAreaInputField.onEndEdit.AddListener(OnRoofAreaInputChanged);
 
-            GameObject tableHeaderObj = new GameObject("PanelTableHeader");
+            GameObject tableHeaderObj = new GameObject("PanelTableHeader", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
             tableHeaderObj.transform.SetParent(panelObj.transform, false);
-            Text headerText = tableHeaderObj.AddComponent<Text>();
+            Text headerText = tableHeaderObj.GetComponent<Text>();
             headerText.font = uiFont;
             headerText.fontSize = 13;
             headerText.fontStyle = FontStyle.Bold;
@@ -506,9 +536,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
                 int capturedIndex = i;
                 SolarPanelPreset preset = nigerianTopPanels[i];
 
-                GameObject rowObj = new GameObject($"PanelRow_{i}");
+                GameObject rowObj = new GameObject($"PanelRow_{i}", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
                 rowObj.transform.SetParent(panelObj.transform, false);
-                Image rowBg = rowObj.AddComponent<Image>();
+                Image rowBg = rowObj.GetComponent<Image>();
                 panelRowBackgrounds[i] = rowBg;
 
                 Button rowBtn = rowObj.AddComponent<Button>();
@@ -522,9 +552,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
                 rowRect.anchoredPosition = new Vector2(14f, rowStartY - i * rowSpacing);
                 rowRect.sizeDelta = new Vector2(402f, rowHeight);
 
-                GameObject rowTextObj = new GameObject("RowText");
+                GameObject rowTextObj = new GameObject("RowText", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
                 rowTextObj.transform.SetParent(rowObj.transform, false);
-                Text rowText = rowTextObj.AddComponent<Text>();
+                Text rowText = rowTextObj.GetComponent<Text>();
                 rowText.font = uiFont;
                 rowText.fontSize = 12;
                 rowText.alignment = TextAnchor.MiddleLeft;
@@ -541,9 +571,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
             UpdatePanelTableHighlight();
 
             float readoutTopY = rowStartY - count * rowSpacing - 8f;
-            GameObject textObj = new GameObject("ReadoutText");
+            GameObject textObj = new GameObject("ReadoutText", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
             textObj.transform.SetParent(panelObj.transform, false);
-            readoutText = textObj.AddComponent<Text>();
+            readoutText = textObj.GetComponent<Text>();
             readoutText.font = uiFont;
             readoutText.fontSize = 13;
             readoutText.lineSpacing = 1.2f;
@@ -557,6 +587,8 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         }
 
         BuildRightSidePowerGraph(canvasObj.transform, uiFont);
+        BuildRightScrollControls(canvasObj.transform, uiFont);
+        SyncSlidersFromFields();
     }
 
     private void BuildRightSidePowerGraph(Transform canvasTransform, Font uiFont)
@@ -674,6 +706,315 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         sumRect.pivot = new Vector2(0f, 0f);
         sumRect.anchoredPosition = new Vector2(14f, 8f);
         sumRect.sizeDelta = new Vector2(-28f, 20f);
+    }
+
+    private void BuildRightScrollControls(Transform canvasTransform, Font uiFont)
+    {
+        if (azimuthSlider != null) return;
+
+        GameObject cardObj = new GameObject("RightControlsScrollCard", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        cardObj.transform.SetParent(canvasTransform, false);
+        Image cardBg = cardObj.GetComponent<Image>();
+        cardBg.color = new Color(0.08f, 0.10f, 0.14f, 0.90f);
+
+        RectTransform cardRect = cardObj.GetComponent<RectTransform>();
+        cardRect.anchorMin = new Vector2(1f, 1f);
+        cardRect.anchorMax = new Vector2(1f, 1f);
+        cardRect.pivot = new Vector2(1f, 1f);
+        cardRect.anchoredPosition = new Vector2(-16f, -314f);
+        cardRect.sizeDelta = new Vector2(430f, 240f);
+
+        GameObject headerObj = new GameObject("ControlsHeader", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        headerObj.transform.SetParent(cardObj.transform, false);
+        Text headerText = headerObj.GetComponent<Text>();
+        headerText.font = uiFont;
+        headerText.fontSize = 12;
+        headerText.fontStyle = FontStyle.Bold;
+        headerText.color = new Color(0.75f, 0.88f, 1f);
+        headerText.text = "Simulation & Roof Controls (Scroll)";
+        RectTransform headerRect = headerObj.GetComponent<RectTransform>();
+        headerRect.anchorMin = new Vector2(0f, 1f);
+        headerRect.anchorMax = new Vector2(1f, 1f);
+        headerRect.pivot = new Vector2(0f, 1f);
+        headerRect.anchoredPosition = new Vector2(14f, -10f);
+        headerRect.sizeDelta = new Vector2(-28f, 18f);
+
+        GameObject viewportObj = new GameObject("Viewport", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image), typeof(Mask));
+        viewportObj.transform.SetParent(cardObj.transform, false);
+        Image vpImg = viewportObj.GetComponent<Image>();
+        vpImg.color = new Color(0.04f, 0.06f, 0.09f, 0.65f);
+        viewportObj.GetComponent<Mask>().showMaskGraphic = false;
+
+        RectTransform vpRect = viewportObj.GetComponent<RectTransform>();
+        vpRect.anchorMin = new Vector2(0f, 0f);
+        vpRect.anchorMax = new Vector2(1f, 1f);
+        vpRect.offsetMin = new Vector2(10f, 10f);
+        vpRect.offsetMax = new Vector2(-10f, -32f);
+
+        const int totalRows = 13;
+        const float rowHeight = 24f;
+        const float rowGap = 6f;
+        float contentHeight = totalRows * (rowHeight + rowGap) + 6f;
+
+        GameObject contentObj = new GameObject("Content", typeof(RectTransform));
+        contentObj.transform.SetParent(viewportObj.transform, false);
+        RectTransform contentRect = contentObj.GetComponent<RectTransform>();
+        contentRect.anchorMin = new Vector2(0f, 1f);
+        contentRect.anchorMax = new Vector2(1f, 1f);
+        contentRect.pivot = new Vector2(0.5f, 1f);
+        contentRect.anchoredPosition = Vector2.zero;
+        contentRect.sizeDelta = new Vector2(0f, contentHeight);
+
+        ScrollRect scrollRect = cardObj.AddComponent<ScrollRect>();
+        scrollRect.content = contentRect;
+        scrollRect.viewport = vpRect;
+        scrollRect.horizontal = false;
+        scrollRect.vertical = true;
+        scrollRect.movementType = ScrollRect.MovementType.Clamped;
+        scrollRect.scrollSensitivity = 24f;
+
+        int idx = 0;
+        float NextY() => -(4f + (idx++) * (rowHeight + rowGap));
+
+        hourSlider = CreateControlRow(
+            contentObj.transform, uiFont, "Hour", NextY(), rowHeight, 0f, 24f, false,
+            v => { hourOfDay = Mathf.Round(v * 4f) * 0.25f; OnControlSliderChanged(); },
+            out hourVal
+        );
+
+        daySlider = CreateControlRow(
+            contentObj.transform, uiFont, "Day", NextY(), rowHeight, 1f, 365f, true,
+            v => { dayOfYear = Mathf.RoundToInt(v); OnControlSliderChanged(); },
+            out dayVal
+        );
+
+        latSlider = CreateControlRow(
+            contentObj.transform, uiFont, "Latitude", NextY(), rowHeight, -90f, 90f, false,
+            v => { latitude = v; OnControlSliderChanged(); },
+            out latVal
+        );
+
+        lngSlider = CreateControlRow(
+            contentObj.transform, uiFont, "Longitude", NextY(), rowHeight, -180f, 180f, false,
+            v => { longitude = v; OnControlSliderChanged(); },
+            out lngVal
+        );
+
+        azimuthSlider = CreateControlRow(
+            contentObj.transform, uiFont, "Azimuth", NextY(), rowHeight, 0f, 360f, false,
+            v => { roofAzimuth = v; OnControlSliderChanged(); },
+            out azimuthVal
+        );
+
+        tiltSlider = CreateControlRow(
+            contentObj.transform, uiFont, "Roof Tilt", NextY(), rowHeight, 0f, 90f, false,
+            v => { roofTilt = v; OnControlSliderChanged(); },
+            out tiltVal
+        );
+
+        oppTiltSlider = CreateControlRow(
+            contentObj.transform, uiFont, "Opp. Tilt", NextY(), rowHeight, 0f, 90f, false,
+            v => { oppositeRoofTilt = v; OnControlSliderChanged(); },
+            out oppTiltVal
+        );
+
+        ridgeHeightSlider = CreateControlRow(
+            contentObj.transform, uiFont, "Ridge Y", NextY(), rowHeight, -5f, 10f, false,
+            v => { ridgeHeight = v; OnControlSliderChanged(); },
+            out ridgeHeightVal
+        );
+
+        slopeLengthSlider = CreateControlRow(
+            contentObj.transform, uiFont, "Slope Len", NextY(), rowHeight, 0.5f, 15f, false,
+            v => { roofSlopeLength = v; OnControlSliderChanged(); },
+            out slopeLengthVal
+        );
+
+        effSlider = CreateControlRow(
+            contentObj.transform, uiFont, "Efficiency", NextY(), rowHeight, 0.05f, 0.45f, false,
+            v => { panelEfficiency = v; OnControlSliderChanged(); },
+            out effVal
+        );
+
+        prSlider = CreateControlRow(
+            contentObj.transform, uiFont, "Perf. Ratio", NextY(), rowHeight, 0.30f, 1.00f, false,
+            v => { performanceRatio = v; OnControlSliderChanged(); },
+            out prVal
+        );
+
+        albedoSlider = CreateControlRow(
+            contentObj.transform, uiFont, "Albedo", NextY(), rowHeight, 0f, 0.90f, false,
+            v => { groundAlbedo = v; OnControlSliderChanged(); },
+            out albedoVal
+        );
+
+        transSlider = CreateControlRow(
+            contentObj.transform, uiFont, "Transmitt.", NextY(), rowHeight, 0.30f, 0.95f, false,
+            v => { atmosphericTransmittance = v; OnControlSliderChanged(); },
+            out transVal
+        );
+    }
+
+    private Slider CreateControlRow(
+        Transform parent,
+        Font uiFont,
+        string label,
+        float topY,
+        float rowHeight,
+        float minVal,
+        float maxVal,
+        bool wholeNumbers,
+        UnityEngine.Events.UnityAction<float> onValueChanged,
+        out Text valueText)
+    {
+        GameObject rowObj = new GameObject($"Row_{label}", typeof(RectTransform));
+        rowObj.transform.SetParent(parent, false);
+        RectTransform rowRect = rowObj.GetComponent<RectTransform>();
+        rowRect.anchorMin = new Vector2(0f, 1f);
+        rowRect.anchorMax = new Vector2(1f, 1f);
+        rowRect.pivot = new Vector2(0f, 1f);
+        rowRect.anchoredPosition = new Vector2(6f, topY);
+        rowRect.sizeDelta = new Vector2(-12f, rowHeight);
+
+        GameObject lblObj = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        lblObj.transform.SetParent(rowObj.transform, false);
+        Text lbl = lblObj.GetComponent<Text>();
+        lbl.font = uiFont;
+        lbl.fontSize = 11;
+        lbl.alignment = TextAnchor.MiddleLeft;
+        lbl.color = Color.white;
+        lbl.text = label;
+        RectTransform lblRect = lblObj.GetComponent<RectTransform>();
+        lblRect.anchorMin = new Vector2(0f, 0f);
+        lblRect.anchorMax = new Vector2(0f, 1f);
+        lblRect.pivot = new Vector2(0f, 0.5f);
+        lblRect.anchoredPosition = Vector2.zero;
+        lblRect.sizeDelta = new Vector2(74f, 0f);
+
+        GameObject sliderObj = new GameObject("Slider", typeof(RectTransform), typeof(Slider));
+        sliderObj.transform.SetParent(rowObj.transform, false);
+        RectTransform sliderRect = sliderObj.GetComponent<RectTransform>();
+        sliderRect.anchorMin = new Vector2(0f, 0f);
+        sliderRect.anchorMax = new Vector2(1f, 1f);
+        sliderRect.pivot = new Vector2(0f, 0.5f);
+        sliderRect.offsetMin = new Vector2(78f, 3f);
+        sliderRect.offsetMax = new Vector2(-62f, -3f);
+
+        GameObject bgObj = new GameObject("Background", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        bgObj.transform.SetParent(sliderObj.transform, false);
+        Image bgImg = bgObj.GetComponent<Image>();
+        bgImg.color = new Color(0.20f, 0.25f, 0.34f, 1f);
+        RectTransform bgRect = bgObj.GetComponent<RectTransform>();
+        bgRect.anchorMin = new Vector2(0f, 0.25f);
+        bgRect.anchorMax = new Vector2(1f, 0.75f);
+        bgRect.offsetMin = Vector2.zero;
+        bgRect.offsetMax = Vector2.zero;
+
+        GameObject fillAreaObj = new GameObject("Fill Area", typeof(RectTransform));
+        fillAreaObj.transform.SetParent(sliderObj.transform, false);
+        RectTransform fillAreaRect = fillAreaObj.GetComponent<RectTransform>();
+        fillAreaRect.anchorMin = new Vector2(0f, 0.25f);
+        fillAreaRect.anchorMax = new Vector2(1f, 0.75f);
+        fillAreaRect.offsetMin = Vector2.zero;
+        fillAreaRect.offsetMax = Vector2.zero;
+
+        GameObject fillObj = new GameObject("Fill", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        fillObj.transform.SetParent(fillAreaObj.transform, false);
+        Image fillImg = fillObj.GetComponent<Image>();
+        fillImg.color = new Color(0.20f, 0.80f, 1.00f, 1f);
+        RectTransform fillRect = fillObj.GetComponent<RectTransform>();
+        fillRect.anchorMin = Vector2.zero;
+        fillRect.anchorMax = Vector2.one;
+        fillRect.offsetMin = Vector2.zero;
+        fillRect.offsetMax = Vector2.zero;
+
+        GameObject handleAreaObj = new GameObject("Handle Slide Area", typeof(RectTransform));
+        handleAreaObj.transform.SetParent(sliderObj.transform, false);
+        RectTransform handleAreaRect = handleAreaObj.GetComponent<RectTransform>();
+        handleAreaRect.anchorMin = Vector2.zero;
+        handleAreaRect.anchorMax = Vector2.one;
+        handleAreaRect.offsetMin = new Vector2(5f, 0f);
+        handleAreaRect.offsetMax = new Vector2(-5f, 0f);
+
+        GameObject handleObj = new GameObject("Handle", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+        handleObj.transform.SetParent(handleAreaObj.transform, false);
+        Image handleImg = handleObj.GetComponent<Image>();
+        handleImg.color = Color.white;
+        RectTransform handleRect = handleObj.GetComponent<RectTransform>();
+        handleRect.sizeDelta = new Vector2(10f, 16f);
+
+        Slider slider = sliderObj.GetComponent<Slider>();
+        slider.targetGraphic = handleImg;
+        slider.fillRect = fillRect;
+        slider.handleRect = handleRect;
+        slider.direction = Slider.Direction.LeftToRight;
+        slider.minValue = minVal;
+        slider.maxValue = maxVal;
+        slider.wholeNumbers = wholeNumbers;
+        slider.onValueChanged.AddListener(onValueChanged);
+
+        GameObject valObj = new GameObject("Value", typeof(RectTransform), typeof(CanvasRenderer), typeof(Text));
+        valObj.transform.SetParent(rowObj.transform, false);
+        valueText = valObj.GetComponent<Text>();
+        valueText.font = uiFont;
+        valueText.fontSize = 11;
+        valueText.alignment = TextAnchor.MiddleRight;
+        valueText.color = new Color(0.85f, 0.92f, 1f);
+        RectTransform valRect = valObj.GetComponent<RectTransform>();
+        valRect.anchorMin = new Vector2(1f, 0f);
+        valRect.anchorMax = new Vector2(1f, 1f);
+        valRect.pivot = new Vector2(1f, 0.5f);
+        valRect.anchoredPosition = Vector2.zero;
+        valRect.sizeDelta = new Vector2(56f, 0f);
+
+        return slider;
+    }
+
+    private void OnControlSliderChanged()
+    {
+        if (isSyncingSliders) return;
+        UpdateControlSliderLabels();
+        RecalculateAll(logResult: logChangesToConsole, syncInputField: false);
+    }
+
+    private void SyncSlidersFromFields()
+    {
+        if (azimuthSlider == null) return;
+
+        isSyncingSliders = true;
+        hourSlider.SetValueWithoutNotify(Mathf.Clamp(hourOfDay, hourSlider.minValue, hourSlider.maxValue));
+        daySlider.SetValueWithoutNotify(Mathf.Clamp(dayOfYear, daySlider.minValue, daySlider.maxValue));
+        latSlider.SetValueWithoutNotify(Mathf.Clamp(latitude, latSlider.minValue, latSlider.maxValue));
+        lngSlider.SetValueWithoutNotify(Mathf.Clamp(longitude, lngSlider.minValue, lngSlider.maxValue));
+        azimuthSlider.SetValueWithoutNotify(Mathf.Clamp(roofAzimuth, azimuthSlider.minValue, azimuthSlider.maxValue));
+        tiltSlider.SetValueWithoutNotify(Mathf.Clamp(roofTilt, tiltSlider.minValue, tiltSlider.maxValue));
+        oppTiltSlider.SetValueWithoutNotify(Mathf.Clamp(oppositeRoofTilt, oppTiltSlider.minValue, oppTiltSlider.maxValue));
+        ridgeHeightSlider.SetValueWithoutNotify(Mathf.Clamp(ridgeHeight, ridgeHeightSlider.minValue, ridgeHeightSlider.maxValue));
+        slopeLengthSlider.SetValueWithoutNotify(Mathf.Clamp(roofSlopeLength, slopeLengthSlider.minValue, slopeLengthSlider.maxValue));
+        effSlider.SetValueWithoutNotify(Mathf.Clamp(panelEfficiency, effSlider.minValue, effSlider.maxValue));
+        prSlider.SetValueWithoutNotify(Mathf.Clamp(performanceRatio, prSlider.minValue, prSlider.maxValue));
+        albedoSlider.SetValueWithoutNotify(Mathf.Clamp(groundAlbedo, albedoSlider.minValue, albedoSlider.maxValue));
+        transSlider.SetValueWithoutNotify(Mathf.Clamp(atmosphericTransmittance, transSlider.minValue, transSlider.maxValue));
+        isSyncingSliders = false;
+
+        UpdateControlSliderLabels();
+    }
+
+    private void UpdateControlSliderLabels()
+    {
+        if (hourVal != null) hourVal.text = FormatHour(hourOfDay);
+        if (dayVal != null) dayVal.text = $"{dayOfYear}";
+        if (latVal != null) latVal.text = $"{latitude:F1}°";
+        if (lngVal != null) lngVal.text = $"{longitude:F1}°";
+        if (azimuthVal != null) azimuthVal.text = $"{roofAzimuth:F0}°";
+        if (tiltVal != null) tiltVal.text = $"{roofTilt:F0}°";
+        if (oppTiltVal != null) oppTiltVal.text = $"{oppositeRoofTilt:F0}°";
+        if (ridgeHeightVal != null) ridgeHeightVal.text = $"{ridgeHeight:F1}m";
+        if (slopeLengthVal != null) slopeLengthVal.text = $"{roofSlopeLength:F1}m";
+        if (effVal != null) effVal.text = $"{panelEfficiency * 100f:F1}%";
+        if (prVal != null) prVal.text = $"{performanceRatio:F2}";
+        if (albedoVal != null) albedoVal.text = $"{groundAlbedo:F2}";
+        if (transVal != null) transVal.text = $"{atmosphericTransmittance:F2}";
     }
 
     private void RefreshPowerGraph()
@@ -929,6 +1270,8 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         {
             roofAreaInputField.text = roofAreaSquareMeters.ToString("0.##");
         }
+
+        SyncSlidersFromFields();
 
         if (readoutText != null)
         {

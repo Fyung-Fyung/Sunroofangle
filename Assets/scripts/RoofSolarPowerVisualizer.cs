@@ -44,6 +44,9 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
     [Tooltip("World Y height of the shared roof ridge")]
     public float ridgeHeight = 2.0f;
 
+    [Tooltip("Flip pitch sign on opposite roof if its mesh local Z points the opposite way")]
+    public bool flipOppositeTilt = false;
+
     [Header("Top 5 Solar Panels in Nigeria")]
     [Tooltip("0 = Jinko Tiger Neo, 1 = LONGi Hi-MO 6, 2 = JA Solar DeepBlue 3.0, 3 = Canadian Solar HiKu6, 4 = Trina Vertex S")]
     [Range(0, 4)]
@@ -122,7 +125,7 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
     private float lastLat, lastLng, lastHour, lastTilt, lastOppTilt, lastAzimuth, lastSlopeLen, lastRidgeY;
     private float lastArea, lastEff, lastPr, lastAlbedo, lastTrans;
     private int lastDay;
-    private bool lastAlignMode, lastJoinRidge;
+    private bool lastAlignMode, lastJoinRidge, lastFlipOppositeTilt;
     private bool hasCachedState;
 
     private void Awake()
@@ -299,8 +302,10 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
 
     private void UpdateTargetTransforms(SolarEvaluationResult result)
     {
+        float oppTiltSigned = flipOppositeTilt ? -oppositeRoofTilt : oppositeRoofTilt;
+
         targetRoofRotation = Quaternion.Euler(0f, roofAzimuth, 0f) * Quaternion.Euler(roofTilt, 0f, 0f);
-        targetOppositeRoofRotation = Quaternion.Euler(0f, oppositeAzimuthDeg, 0f) * Quaternion.Euler(oppositeRoofTilt, 0f, 0f);
+        targetOppositeRoofRotation = Quaternion.Euler(0f, oppositeAzimuthDeg, 0f) * Quaternion.Euler(oppTiltSigned, 0f, 0f);
 
         if (alignToSunIncidence)
         {
@@ -312,7 +317,7 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         {
             Vector3 ridgePoint = new Vector3(0f, ridgeHeight, 0f);
             targetRoofPosition = SolarIrradianceCalculator.ComputeCenterFromTopRidge(ridgePoint, roofAzimuth, roofTilt, roofSlopeLength);
-            targetOppositeRoofPosition = SolarIrradianceCalculator.ComputeCenterFromTopRidge(ridgePoint, oppositeAzimuthDeg, oppositeRoofTilt, roofSlopeLength);
+            targetOppositeRoofPosition = SolarIrradianceCalculator.ComputeCenterFromTopRidge(ridgePoint, oppositeAzimuthDeg, oppTiltSigned, roofSlopeLength);
         }
         else
         {
@@ -348,13 +353,13 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
     {
         if (roofTarget == null)
         {
-            GameObject foundRoof = GameObject.Find("Roof");
+            GameObject foundRoof = GameObject.Find("roof") ?? GameObject.Find("Roof");
             if (foundRoof != null) roofTarget = foundRoof.transform;
         }
 
         if (oppositeRoofTarget == null)
         {
-            GameObject foundOpposite = GameObject.Find("OppositeRoof");
+            GameObject foundOpposite = GameObject.Find("opposite_roof") ?? GameObject.Find("OppositeRoof");
             if (foundOpposite != null) oppositeRoofTarget = foundOpposite.transform;
         }
 
@@ -394,7 +399,8 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
                !Mathf.Approximately(groundAlbedo, lastAlbedo) ||
                !Mathf.Approximately(atmosphericTransmittance, lastTrans) ||
                alignToSunIncidence != lastAlignMode ||
-               joinAtTopRidge != lastJoinRidge;
+               joinAtTopRidge != lastJoinRidge ||
+               flipOppositeTilt != lastFlipOppositeTilt;
     }
 
     private void CacheInputs()
@@ -415,6 +421,7 @@ public class RoofSolarPowerVisualizer : MonoBehaviour
         lastTrans = atmosphericTransmittance;
         lastAlignMode = alignToSunIncidence;
         lastJoinRidge = joinAtTopRidge;
+        lastFlipOppositeTilt = flipOppositeTilt;
         hasCachedState = true;
     }
 }

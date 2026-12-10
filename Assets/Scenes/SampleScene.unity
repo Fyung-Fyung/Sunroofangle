@@ -143,56 +143,12 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 100031035}
   serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0.49643, y: 0.68705, z: 0.84443}
+  m_LocalRotation: {x: 0.21643962, y: 0, z: 0, w: 0.976296}
+  m_LocalPosition: {x: 0, y: 1.1547635, z: 1.8126155}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 1364421527}
-  m_Father: {fileID: 0}
-  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
---- !u!1 &121525035
-GameObject:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  serializedVersion: 6
-  m_Component:
-  - component: {fileID: 121525037}
-  - component: {fileID: 121525036}
-  m_Layer: 0
-  m_Name: sun_calc
-  m_TagString: Untagged
-  m_Icon: {fileID: 0}
-  m_NavMeshLayer: 0
-  m_StaticEditorFlags: 0
-  m_IsActive: 1
---- !u!114 &121525036
-MonoBehaviour:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 121525035}
-  m_Enabled: 1
-  m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 6e41f4fe2738ce447bf26dbfd8851b62, type: 3}
-  m_Name: 
-  m_EditorClassIdentifier: Assembly-CSharp::RoofSunAngleConsole
---- !u!4 &121525037
-Transform:
-  m_ObjectHideFlags: 0
-  m_CorrespondingSourceObject: {fileID: 0}
-  m_PrefabInstance: {fileID: 0}
-  m_PrefabAsset: {fileID: 0}
-  m_GameObject: {fileID: 121525035}
-  serializedVersion: 2
-  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: -0, y: 0, z: -0}
-  m_LocalScale: {x: 1, y: 1, z: 1}
-  m_ConstrainProportionsScale: 0
-  m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &330585543
@@ -624,7 +580,7 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 410087039}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.3249257, y: -0.19096877, z: 0.067167506, w: 0.92381966}
+  m_LocalRotation: {x: 0.37252688, y: 0.43275118, z: -0.20264375, w: 0.79554117}
   m_LocalPosition: {x: 0, y: 3, z: 0}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
@@ -1703,13 +1659,113 @@ Transform:
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 1382606890}
   serializedVersion: 2
-  m_LocalRotation: {x: 0.21494369, y: 0.6462422, z: -0.1969596, w: 0.70524967}
-  m_LocalPosition: {x: 1.6537076, y: 0.8845098, z: 0.14468077}
+  m_LocalRotation: {x: -0.0000000094608765, y: 0.976296, z: -0.21643962, w: -0.000000042675254}
+  m_LocalPosition: {x: -0.00000015846388, y: 1.1547635, z: -1.8126155}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 745910939}
   - {fileID: 2059744764}
+  m_Father: {fileID: 0}
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!1 &1660504478
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 1660504480}
+  - component: {fileID: 1660504479}
+  m_Layer: 0
+  m_Name: SolarControlelr
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!114 &1660504479
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1660504478}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 6e41f4fe2738ce447bf26dbfd8851b62, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::RoofSolarPowerVisualizer
+  latitude: 48
+  longitude: 2
+  dayOfYear: 180
+  hourOfDay: 14
+  roofTilt: 25
+  roofAzimuth: 180
+  oppositeRoofTilt: 25
+  joinAtTopRidge: 1
+  roofSlopeLength: 4
+  ridgeHeight: 2
+  selectedPanelIndex: 0
+  nigerianTopPanels:
+  - brandAndModel: 1. Jinko Tiger Neo (N-Type)
+    efficiency: 0.223
+    notes: 22.3% | Low-light & heat
+  - brandAndModel: 2. LONGi Hi-MO 6
+    efficiency: 0.225
+    notes: 22.5% | Max efficiency
+  - brandAndModel: 3. JA Solar DeepBlue 3.0
+    efficiency: 0.218
+    notes: 21.8% | Best value
+  - brandAndModel: 4. Canadian Solar HiKu6
+    efficiency: 0.213
+    notes: 21.3% | Heavy durability
+  - brandAndModel: 5. Trina Solar Vertex S
+    efficiency: 0.211
+    notes: 21.1% | Hot climate
+  roofAreaSquareMeters: 24
+  panelEfficiency: 0.223
+  performanceRatio: 0.8
+  groundAlbedo: 0.2
+  atmosphericTransmittance: 0.75
+  roofTarget: {fileID: 1382606891}
+  oppositeRoofTarget: {fileID: 100031036}
+  sunLight: {fileID: 410087040}
+  turnSpeed: 6
+  alignToSunIncidence: 0
+  disableSunBelowHorizon: 1
+  autoFrameWithCamera: 0
+  logChangesToConsole: 0
+  buildRuntimeUI: 1
+  readoutText: {fileID: 0}
+  roofAreaInputField: {fileID: 0}
+  sunAltitudeDeg: 50.184425
+  sunAzimuthDeg: 237.08981
+  angleOfIncidenceDeg: 32.523323
+  extraterrestrialIrradianceWm2: 1015.0508
+  horizontalIrradianceWm2: 749.4549
+  roofIrradianceWm2: 822.30615
+  estimatedPowerWatts: 3520.7861
+  estimatedPowerKilowatts: 3.520786
+  oppositeAzimuthDeg: 0
+  oppositeAngleOfIncidenceDeg: 56.693714
+  oppositeIrradianceWm2: 555.01373
+  oppositePowerWatts: 2376.347
+  oppositePowerKilowatts: 2.3763468
+--- !u!4 &1660504480
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1660504478}
+  serializedVersion: 2
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 0.405, y: 0.451, z: -0.25}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &1684289340
@@ -2361,8 +2417,8 @@ SceneRoots:
   - {fileID: 330585546}
   - {fileID: 410087041}
   - {fileID: 832575519}
-  - {fileID: 121525037}
   - {fileID: 1382606891}
   - {fileID: 100031036}
   - {fileID: 1715447995}
   - {fileID: 1085060886}
+  - {fileID: 1660504480}
